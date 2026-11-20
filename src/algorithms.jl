@@ -3,33 +3,35 @@
               genotype=default_genotype(prob), fitness=Float64, outside=ClampOutside(),
               phenotype=Nothing, device=nothing) -> QDAlgorithm
 
-MAP-Elites: an archive laid out by the problem's descriptor space, and one
-[`VariationEmitter`](@ref) that applies the `variation` operator to
-`batch_size` children per round, with parents chosen uniformly from the
-archive. `variation` can be a mutation such as [`GaussianMutation`](@ref) or a
-crossover such as [`IsoLineVariation`](@ref).
+MAP-Elites (Mouret and Clune, 2015): the original quality-diversity algorithm. It keeps
+the best solution found in each cell of descriptor space, and every round varies elites
+chosen uniformly at random to fill empty cells or improve occupied ones.
 
-For a problem with `descriptor_bounds`, the archive is a [`GridArchive`](@ref)
-with `dims` cells along each descriptor dimension, laid out over `bounds`, by default
-the bounds of the problem; `dims` is required. For a problem with
-[`descriptor_categories`](@ref QualityDiversity.descriptor_categories), it is a
-[`CategoricalArchive`](@ref) with one cell for each combination of categories;
-`dims` and `bounds` do not apply and are an error. `outside` and `phenotype` are
-passed to the archive; see [`GridArchive`](@ref) and [`CategoricalArchive`](@ref).
-A descriptor outside the bounds goes to the nearest cell by default, as in pyribs and
-QDax, so that a random initial population never stops a run; pass
-`outside=ThrowOutside()` to catch a descriptor function that does not match its
-bounds. A category has no nearest cell, so the default for a problem with categories
-is `ThrowOutside()`.
-A problem that returns a phenotype needs `phenotype` set to its type. The archive
-stores genotypes of the type that `random_solution` returns, see
-[`default_genotype`](@ref QualityDiversity.default_genotype); `genotype` overrides it.
+Here one [`VariationEmitter`](@ref) makes `batch_size` children per round with
+`variation`, a mutation such as [`GaussianMutation`](@ref) or a crossover such as
+[`IsoLineVariation`](@ref).
+
+The archive follows the problem's descriptor space. With `descriptor_bounds` it is a
+[`GridArchive`](@ref) with `dims` cells along each dimension over `bounds`, by default
+the problem's; `dims` is required. With
+[`descriptor_categories`](@ref QualityDiversity.descriptor_categories) it is a
+[`CategoricalArchive`](@ref) with one cell for each combination of categories, and
+`dims` and `bounds` are an error. For any other archive, such as a [`CVTArchive`](@ref),
+build it and pass it to `MAPElites(archive)`.
+
+A descriptor outside the bounds goes to the nearest cell, as in pyribs and QDax, so a
+random initial population never stops a run; `outside=ThrowOutside()` catches a
+descriptor function that does not match its bounds. A category has no nearest cell, so
+with categories the default is `ThrowOutside()`. `phenotype` is the type of the
+phenotype the problem returns, if any, and `genotype` the type of the stored genotypes,
+by default that of `random_solution` (see
+[`default_genotype`](@ref QualityDiversity.default_genotype)).
 
 Everything runs on the host unless `device` names an array type, such as `CuArray`:
-then the archive is a [`DeviceGridArchive`](@ref) in arrays of that type and the
-emitter a [`DeviceVariationEmitter`](@ref), so the variation, the evaluation and the
-insertion of a batch stay on the device. That needs a problem with `descriptor_bounds`,
-real-vector genotypes, no phenotype, and a `variation` that the device emitter supports.
+then the archive is a [`DeviceGridArchive`](@ref) and the emitter a
+[`DeviceVariationEmitter`](@ref), so variation, evaluation and insertion stay on the
+device. This needs a problem with `descriptor_bounds`, real-vector genotypes, no
+phenotype, and a `variation` the device emitter supports.
 
 # Example
 
@@ -53,11 +55,12 @@ function MAPElites(prob::AbstractQDProblem; dims::Union{Tuple,Nothing}=nothing,
     return variation_algorithm(archive; batch_size, variation)
 end
 
-# The `outside` policy of the algorithm constructors: the nearest cell, as pyribs and
-# QDax do, except for a problem with categories, which cannot be clamped.
-default_outside(prob::AbstractQDProblem) = default_outside(descriptor_space(prob))
-default_outside(::Tuple) = ClampOutside()
-default_outside(::DescriptorCategories) = ThrowOutside()
+# The `outside` policy of the algorithm constructors. Bounds, a tuple of (lo, hi) pairs,
+# clamp a descriptor to the nearest cell, as pyribs and QDax do; categories have no
+# nearest cell, so a descriptor outside them throws by default.
+default_outside(prob::AbstractQDProblem) = space_default_outside(descriptor_space(prob))
+space_default_outside(::Tuple) = ClampOutside()
+space_default_outside(::DescriptorCategories) = ThrowOutside()
 
 # The archive of `MAPElites(prob; ...)`: a grid over the descriptor bounds, on the host or
 # on `device`, or a CategoricalArchive for a problem with descriptor categories.
@@ -74,7 +77,7 @@ function map_elites_archive(::Nothing, ::DescriptorCategories, prob, dims, bound
 end
 
 function map_elites_archive(::Type, ::DescriptorCategories, prob, dims, bounds, genotype, fitness, outside, phenotype)
-    throw(ArgumentError("a DeviceGridArchive needs a problem with descriptor_bounds; one with descriptor_categories runs on the host"))
+    throw(ArgumentError("device does not apply to a problem with descriptor_categories: a CategoricalArchive runs on the host only, so leave out device"))
 end
 
 # The grid of the `(prob; ...)` constructors over `bounds`, by default those of the
@@ -118,11 +121,18 @@ end
     MAPElites(archive::AbstractArchive; batch_size=64, variation=GaussianMutation(0.1))
         -> QDAlgorithm
 
-MAP-Elites over any archive: `archive` with one [`VariationEmitter`](@ref) that
-applies `variation` to `batch_size` children per round, or a
-[`DeviceVariationEmitter`](@ref) for a [`DeviceCellArchive`](@ref). Use it to run MAP-Elites
-with an archive other than the grid, such as a [`CVTArchive`](@ref) or a
-[`DeviceCVTArchive`](@ref).
+The same algorithm as `MAPElites(prob; dims)`, but
+with an archive you build yourself. That form builds a [`GridArchive`](@ref), a
+[`CategoricalArchive`](@ref) or a [`DeviceGridArchive`](@ref); use this one for any other
+archive, such as a [`CVTArchive`](@ref), a [`SlidingBoundariesArchive`](@ref), an
+[`UnstructuredArchive`](@ref) or a [`DeviceCVTArchive`](@ref), or for one of those three
+with settings its keywords do not cover.
+
+`archive` gets one [`VariationEmitter`](@ref) that applies `variation` to `batch_size`
+children per round, or a [`DeviceVariationEmitter`](@ref) for a
+[`DeviceCellArchive`](@ref). The archive keeps its own settings, including `outside`:
+archives built directly throw for a descriptor outside their bounds unless given
+`outside=ClampOutside()`, where `MAPElites(prob; dims)` clamps by default.
 
 # Example
 

@@ -334,7 +334,7 @@ end
     @test coverage(solve(prob, host_alg; budget=3_000, rng=Xoshiro(1)).archive) > 0.3
 
     categories = QDProblem(x -> (0.0, (1, 1)); init=rng -> rand(rng, 2), categories=(1:2, 1:2))
-    @test_throws "a DeviceGridArchive needs a problem with descriptor_bounds" MAPElites(categories; device=Array)
+    @test_throws "device does not apply to a problem with descriptor_categories: a CategoricalArchive runs on the host only" MAPElites(categories; device=Array)
     @test_throws "dims is required" MAPElites(prob; device=Array)
     @test_throws "a DeviceGridArchive stores no phenotypes" MAPElites(prob; dims=(2, 2), device=Array, phenotype=String)
     noisy = StochasticQDProblem((rng, x) -> (0.0, (0.0, 0.0)); init=rng -> rand(rng, 2), bounds=((0, 1), (0, 1)))
