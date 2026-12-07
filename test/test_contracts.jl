@@ -67,7 +67,7 @@ const EXPORTS = [:AbstractArchive, :AbstractEmitter, :AbstractQDProblem, :Abstra
                  :solve, :solve!, :step!]
 
 const PUBLIC_ONLY = (:AddStatus, :AddResult, :QDState, :QDResult, :Average, :Median, :OutsidePolicy, :DuplicatePolicy,
-                     :RejectDuplicates, :KeepDuplicates, :FullFrontPolicy, :RejectNewcomer, :ReplaceCrowded,
+                     :RejectDuplicates, :KeepDuplicates, :RejectSamePhenotype, :FullFrontPolicy, :RejectNewcomer, :ReplaceCrowded,
                      :DeviceVariationEmitter, :DeviceCMAEmitter, :AdamAscent, :GradientAscent, :AbstractEvolutionStrategy,
                      :CMAES, :PyribsCMAES, :SepCMAES, :LMMAES, :OpenAIES, :AbstractRanker, :ObjectiveRanker,
                      :ImprovementRanker, :TwoStageImprovementRanker, :TwoStageObjectiveRanker, :DirectionRanker,

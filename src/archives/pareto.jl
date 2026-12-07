@@ -3,7 +3,7 @@
 
 Supertype of the rules that decide whether a [`ParetoGridArchive`](@ref) takes a solution
 whose objectives equal those of a solution in the front of its cell:
-[`RejectDuplicates`](@ref) and [`KeepDuplicates`](@ref).
+[`RejectDuplicates`](@ref), [`KeepDuplicates`](@ref) and [`RejectSamePhenotype`](@ref).
 """
 abstract type DuplicatePolicy end
 
@@ -13,6 +13,9 @@ abstract type DuplicatePolicy end
 Reject a solution whose objectives equal those of a solution in the front of its cell, so
 that a front holds every objective vector once. The default of [`ParetoGridArchive`](@ref).
 The MOME paper and QDax's `MOMERepertoire` keep both; see [`KeepDuplicates`](@ref).
+
+Only the objectives are compared, so a *different* solution that happens to tie in every
+objective is rejected as well; [`RejectSamePhenotype`](@ref) keeps it.
 """
 struct RejectDuplicates <: DuplicatePolicy end
 
@@ -23,8 +26,36 @@ Take a solution whose objectives equal those of a solution in the front of its c
 MOME paper and QDax's `MOMERepertoire` do: only a solution that is at least as good in every
 objective and better in one keeps it out. Different genotypes with equal objectives then all
 stay, in slots of the front that add no hypervolume.
+
+That includes copies: when several genotypes map to the same solution, as when a genotype
+holds choices the solution does not use, variation keeps producing copies of the solutions
+already stored, and they fill the front up to `max_front`. A full front then rejects, or
+under [`ReplaceCrowded`](@ref) may remove, solutions that differ. [`RejectSamePhenotype`](@ref)
+keeps the solutions that tie and refuses the copies.
 """
 struct KeepDuplicates <: DuplicatePolicy end
+
+"""
+    RejectSamePhenotype()
+
+Reject a solution whose objectives equal those of a solution in the front of its cell *and*
+whose phenotype equals that solution's phenotype, by `isequal`: a copy. A solution with equal
+objectives and a different phenotype is taken, as under [`KeepDuplicates`](@ref), so a front
+holds every pair of objective vector and phenotype once. A solution that a stored one is at
+least as good as in every objective and better in one is rejected, whatever its phenotype.
+
+The phenotype is what the problem returns as the third element of its evaluation (see
+[`Evaluation`](@ref)), so this is the policy for a problem whose genotypes map many-to-one to
+the solutions that matter: the problem returns the solution as its phenotype, and copies of
+it no longer take the slots of a front. The archive must store phenotypes; building one with
+`phenotype=Nothing` throws an `ArgumentError`. Only ties are compared: a solution with the
+phenotype of a stored one but other objectives, as a noisy problem can give, is offered to the
+front as any other solution is. In [`add_batch!`](@ref QualityDiversity.add_batch!) a copy of
+a solution earlier in the same batch is rejected when it is offered, as [`add!`](@ref
+QualityDiversity.add!) would reject it, though its reported result, which is computed against
+the archive as it was before the batch, is not `Rejected`.
+"""
+struct RejectSamePhenotype <: DuplicatePolicy end
 
 """
     FullFrontPolicy
@@ -92,8 +123,9 @@ archive stores, `Nothing` for none; see [`Evaluation`](@ref).
 [`add!`](@ref QualityDiversity.add!) puts a solution into the front of its cell unless a
 solution there is at least as good in every objective and better in one; it removes the
 solutions that the new one beats in every objective. `duplicates` decides about a solution
-whose objectives equal those of a stored one: [`RejectDuplicates`](@ref) (the default) or
-[`KeepDuplicates`](@ref). `full_front` decides about a solution that beats none of a full
+whose objectives equal those of a stored one: [`RejectDuplicates`](@ref) (the default),
+[`KeepDuplicates`](@ref), or [`RejectSamePhenotype`](@ref), which rejects it only when its
+phenotype is also equal. `full_front` decides about a solution that beats none of a full
 front: [`RejectNewcomer`](@ref) (the default, as in QDax) rejects it and
 [`ReplaceCrowded`](@ref) removes the most crowded of the front and the new solution. The
 result is `NewCell` for a cell that was empty and `Improved` otherwise, and its
@@ -180,6 +212,8 @@ mutable struct ParetoGridArchive{G,M,N,O<:OutsidePolicy,P,U<:DuplicatePolicy,R<:
         M >= 2 || throw(ArgumentError("the reference point has $M entries but several objectives need at least 2"))
         all(isfinite, reference_point) || throw(ArgumentError("the reference point must be finite"))
         max_front >= 1 || throw(ArgumentError("max_front must be at least 1, got $max_front"))
+        duplicates isa RejectSamePhenotype && P === Nothing &&
+            throw(ArgumentError("RejectSamePhenotype compares phenotypes, but the archive stores none; build it with phenotype set to the type of the phenotypes the problem returns"))
         ncells = prod(dims)
         slots = ncells * max_front
         return new{G,M,N,O,P,U,R}(dims, lower, upper, outside, duplicates, full_front, max_front, reference_point,
@@ -336,21 +370,25 @@ function slab_volume!(slices, n, ref, d)
     return volume
 end
 
-# A stored solution with objectives `g` keeps out a new one with objectives `f`.
-blocks(::RejectDuplicates, g, f) = weakly_dominates(g, f)
-blocks(::KeepDuplicates, g, f) = dominates(g, f)
+# The stored solution in `slot` keeps out a new one with objectives `f` and phenotype `p`.
+blocks(::RejectDuplicates, archive, slot, f, p) = weakly_dominates(archive.fitness[slot], f)
+blocks(::KeepDuplicates, archive, slot, f, p) = dominates(archive.fitness[slot], f)
+function blocks(::RejectSamePhenotype, archive, slot, f, p)
+    g = archive.fitness[slot]
+    return dominates(g, f) || (g == f && isequal(archive.phenotypes[slot], p))
+end
 
-# What adding a solution with objectives `f` to cell `i` does, without changing the
-# archive: the status and the hypervolume that the cell gains, the position in the front
-# of the solution removed to make room for it (`0` for none), and the hypervolume of the
+# What adding a solution with objectives `f` and phenotype `p` to cell `i` does, without
+# changing the archive: the status and the hypervolume that the cell gains, the position in
+# the front of the solution removed to make room for it (`0` for none), and the hypervolume of the
 # new front (`0` when rejected).
-function front_outcome(archive::ParetoGridArchive, i, f)
+function front_outcome(archive::ParetoGridArchive, i, f, p)
     n = archive.counts[i]
     base = (i - 1) * archive.max_front
     kept = 0
     for k in 1:n
+        blocks(archive.duplicates, archive, base + k, f, p) && return AddResult(Rejected, 0.0), 0, 0.0
         g = archive.fitness[base+k]
-        blocks(archive.duplicates, g, f) && return AddResult(Rejected, 0.0), 0, 0.0
         if !dominates(f, g)
             kept += 1
             archive.scratch[kept] = g
@@ -466,7 +504,7 @@ function add!(archive::ParetoGridArchive{G,M,N,O,P}, x, ev::Evaluation) where {G
     f = objectives(archive, ev)    # throws before the archive changes
     i = cell_index(archive, ev.descriptor)
     i == 0 && return outside_result(Float64)
-    result, remove, volume = front_outcome(archive, i, f)
+    result, remove, volume = front_outcome(archive, i, f, phenotype)
     result.status == Rejected && return result
     insert_front!(archive, i, x, f, stored_descriptor(archive, ev.descriptor), phenotype, remove, volume)
     return result
@@ -497,16 +535,18 @@ function add_batch!(archive::ParetoGridArchive{G,M,N,O,P}, xs::AbstractVector,
     removes = Vector{Int}(undef, n)
     volumes = Vector{Float64}(undef, n)
     versions = Vector{Int}(undef, n)
+    phenotypes = batch_phenotypes(P, n)
     for k in 1:n
         # Both checks throw before the archive changes.
         fitness[k] = objectives(archive, evs[k])
-        stored_phenotype(P, evs[k].phenotype)
+        phenotype = stored_phenotype(P, evs[k].phenotype)
+        phenotypes === nothing || (phenotypes[k] = phenotype)
         i = cell_index(archive, evs[k].descriptor)
         cells[k] = i
         if i == 0
             results[k] = outside_result(Float64)
         else
-            results[k], removes[k], volumes[k] = front_outcome(archive, i, fitness[k])
+            results[k], removes[k], volumes[k] = front_outcome(archive, i, fitness[k], phenotype)
             versions[k] = archive.versions[i]
         end
     end
@@ -516,12 +556,12 @@ function add_batch!(archive::ParetoGridArchive{G,M,N,O,P}, xs::AbstractVector,
         status, remove, volume = results[k].status, removes[k], volumes[k]
         if archive.versions[i] != versions[k]
             # The front changed earlier in the batch: offered by now, as `add!` would.
-            outcome, remove, volume = front_outcome(archive, i, fitness[k])
+            outcome, remove, volume = front_outcome(archive, i, fitness[k], batch_phenotype(phenotypes, k))
             status = outcome.status
         end
         status == Rejected && continue
         insert_front!(archive, i, xs[k], fitness[k], stored_descriptor(archive, evs[k].descriptor),
-                      stored_phenotype(P, evs[k].phenotype), remove, volume)
+                      batch_phenotype(phenotypes, k), remove, volume)
     end
     return results
 end
