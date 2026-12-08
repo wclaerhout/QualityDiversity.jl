@@ -24,7 +24,7 @@ under a `novelty_threshold`, so there is no metric and no nearest neighbour.
 descriptor space**: once it is reached, a solution with an unseen descriptor is `Rejected`
 and one in an existing cell still competes for that cell's front. [`coverage`](@ref) is the
 fraction of that bound in use, so it says how close the archive is to full and nothing about
-how much of the space has been explored; report [`length`](@ref) and
+how much of the space has been explored; report `length` and
 [`n_solutions`](@ref) instead.
 
 `descriptor` is the descriptor type, `Any` by default; give the concrete type — say

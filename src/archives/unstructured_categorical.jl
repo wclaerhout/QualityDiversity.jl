@@ -30,7 +30,7 @@ threshold and no neighbour: two solutions share a cell when their descriptors ar
 descriptor space**: once it is reached, a solution with an unseen descriptor is `Rejected`
 and one in an existing cell still competes for it. [`coverage`](@ref) is therefore the
 fraction of that bound in use and says nothing about how much of the space has been seen;
-report [`length`](@ref) and the cells themselves instead.
+report `length` and the cells themselves instead.
 
 `descriptor` is the descriptor type, `Any` by default; pass the concrete type for a
 concretely typed archive. There is no `outside` policy: every descriptor of the right type
@@ -47,10 +47,10 @@ julia> using QualityDiversity
 julia> archive = UnstructuredCategoricalArchive{Vector{Float64}}(; capacity=100, descriptor=String);
 
 julia> QualityDiversity.add!(archive, [1.0], Evaluation(2.0, "amide")).status
-NewCell::AddStatus = 1
+NewCell::AddStatus = 2
 
 julia> QualityDiversity.add!(archive, [2.0], Evaluation(3.0, "amide")).status
-Improved::AddStatus = 2
+Improved::AddStatus = 1
 
 julia> length(archive), QualityDiversity.capacity(archive)
 (1, 100)
