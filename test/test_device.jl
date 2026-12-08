@@ -252,7 +252,11 @@ end
         X = 4 .* randn(rng, 6, 40)
         evs = QD.evaluate_batch(prob, QD.DeviceBatch(X))
         @test evs isa QD.EvaluationBatch{2,Float64}
-        @test collect(evs) == [QD.evaluate(prob, x) for x in eachcol(X)]
+        host = [QD.evaluate(prob, x) for x in eachcol(X)]
+        # the descriptors, which choose the cell, are exact; a device compiler may fuse
+        # operations of the fitness differently and change its last bit
+        @test [ev.descriptor for ev in evs] == [ev.descriptor for ev in host]
+        @test [ev.fitness for ev in evs] ≈ [ev.fitness for ev in host] rtol = 1e-12
         @test QD.evaluate_batch(Xoshiro(1), prob, QD.DeviceBatch(X)) == evs
     end
     # the benchmarks compute in Float32 on a device, and in Float64 in `evaluate`
