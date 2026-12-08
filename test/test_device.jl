@@ -9,6 +9,16 @@ const KAExt = Base.get_extension(QualityDiversity, :QualityDiversityKernelAbstra
 
 isdefined(@__MODULE__, :GPUExample) || include(joinpath(@__DIR__, "..", "examples", "gpu_evaluation.jl"))
 
+# The sum of squares as a loop: problems evaluated in a kernel cannot call `sum`, whose
+# pairwise reduction is recursive and which OpenCL backends refuse to compile.
+function sumsq(x)
+    total = zero(eltype(x))
+    for xi in x
+        total += xi^2
+    end
+    return total
+end
+
 # The elites of an archive by cell, to compare a device archive with a host one.
 elites_by_cell(host, archive) = Dict(QD.cell_index(host, ev.descriptor) => (x, ev) for (x, ev) in QD.elites(archive))
 
@@ -112,7 +122,7 @@ end
     # just below a cell boundary at 0.5, which rounding to Float32 would reach (#47)
     edge = 0.499999999
     @test Float32(edge) == 0.5f0
-    prob = QDProblem(x -> (-sum(abs2, x), (edge, 0.5)); init=rng -> rand(rng, Float32, 3), bounds=((0, 1), (0, 1)))
+    prob = QDProblem(x -> (-sumsq(x), (edge, 0.5)); init=rng -> rand(rng, Float32, 3), bounds=((0, 1), (0, 1)))
     X = JLArray(rand(Xoshiro(3), Float32, 3, 4))
     evs = QD.evaluate_batch(prob, QD.DeviceBatch(X))
     @test evs.descriptors isa JLArray{Float64}
@@ -256,23 +266,23 @@ end
         @test Array(evs.fitness) ≈ [ev.fitness for ev in host] rtol = 1e-5
         @test Array(evs.descriptors) ≈ reduce(hcat, [ev.descriptor for ev in host]) rtol = 1e-5
     end
-    f32 = QDProblem(x -> (-sum(abs2, x), (x[1], x[2])); init=rng -> rand(rng, Float32, 3), bounds=((0, 1), (0, 1)))
+    f32 = QDProblem(x -> (-sumsq(x), (x[1], x[2])); init=rng -> rand(rng, Float32, 3), bounds=((0, 1), (0, 1)))
     X = rand(rng, Float32, 3, 10)
     evs = QD.evaluate_batch(f32, QD.DeviceBatch(JLArray(X)))
     @test evs.fitness isa JLArray{Float32}
-    @test Array(evs.fitness) == [-sum(abs2, x) for x in eachcol(X)]
+    @test Array(evs.fitness) == [-sumsq(x) for x in eachcol(X)]
     @test Array(evs.descriptors) == X[1:2, :]
     @test isempty(QD.evaluate_batch(f32, QD.DeviceBatch(zeros(Float32, 3, 0))))
     # a phenotype goes through the kernel and is left out of the batch, which stores none
-    labelled = QDProblem(x -> (-sum(abs2, x), (x[1], x[2]), :ring); init=rng -> rand(rng, 3), bounds=((0, 1), (0, 1)))
+    labelled = QDProblem(x -> (-sumsq(x), (x[1], x[2]), :ring); init=rng -> rand(rng, 3), bounds=((0, 1), (0, 1)))
     X = rand(rng, 3, 4)
     evs = QD.evaluate_batch(labelled, QD.DeviceBatch(X))
     @test evs isa QD.EvaluationBatch{2,Float64}
-    @test collect(evs) == [Evaluation(-sum(abs2, x), SVector(x[1], x[2])) for x in eachcol(X)]
+    @test collect(evs) == [Evaluation(-sumsq(x), SVector(x[1], x[2])) for x in eachcol(X)]
 
-    wrong = QDProblem(x -> (-sum(abs2, x), (x[1], x[2], x[3])); init=rng -> rand(rng, 3), bounds=((0, 1), (0, 1)))
+    wrong = QDProblem(x -> (-sumsq(x), (x[1], x[2], x[3])); init=rng -> rand(rng, 3), bounds=((0, 1), (0, 1)))
     @test_throws "the descriptor of QDProblem has 3 dimensions but its bounds have 2" QD.evaluate_batch(wrong, QD.DeviceBatch(rand(3, 2)))
-    vector = QDProblem(x -> (-sum(abs2, x), x[1:2]); init=rng -> rand(rng, 3), bounds=((0, 1), (0, 1)))
+    vector = QDProblem(x -> (-sumsq(x), x[1:2]); init=rng -> rand(rng, 3), bounds=((0, 1), (0, 1)))
     @test_throws "it must be a tuple or an SVector" QD.evaluate_batch(vector, QD.DeviceBatch(rand(3, 2)))
     multi = QDProblem(x -> ([x[1], x[2]], (x[1], x[2])); init=rng -> rand(rng, 3), bounds=((0, 1), (0, 1)))
     @test_throws "not an Evaluation with a real fitness; define QualityDiversity.evaluate_batch(prob::QDProblem, xs::DeviceBatch)" QD.evaluate_batch(multi, QD.DeviceBatch(rand(3, 2)))
@@ -304,7 +314,7 @@ end
     @test abs(coverage(result.archive) - coverage(cpu.archive)) < 0.1
 
     # JLArrays refuse scalar indexing, so the whole loop runs as kernels and copies
-    f32 = QDProblem(x -> (-sum(abs2, x), (clamp(x[1], -1f0, 1f0), clamp(x[2], -1f0, 1f0)));
+    f32 = QDProblem(x -> (-sumsq(x), (clamp(x[1], -1f0, 1f0), clamp(x[2], -1f0, 1f0)));
                     init=rng -> 2 .* rand(rng, Float32, 4) .- 1, bounds=((-1, 1), (-1, 1)))
     for op in (GaussianMutation(0.1f0), IsoLineVariation(0.01f0, 0.2f0))
         jl = MAPElites(f32; dims=(8, 8), batch_size=64, variation=op, device=JLArray,
