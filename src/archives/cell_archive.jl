@@ -109,8 +109,37 @@ For an occupied cell, `improvement` is the fitness minus the occupant's.
 """
 add!(archive::CellArchive, x, ev::Evaluation{<:Real}) = add_to_cells!(archive, x, ev)
 
+"""
+    cell_for!(archive, d) -> Int
+
+The cell of descriptor `d`, created if the archive makes its cells on demand, as
+[`UnstructuredCategoricalArchive`](@ref) does; `0` when there is no cell and none can be made,
+which is what the `outside` policy of a fixed-cell archive reports and what a growing
+archive reports once it is full.
+
+This is the one place a cell comes into being, so a growing archive overrides it and
+inherits the rest of the archive unchanged. The default is a plain lookup, so an archive
+with a fixed set of cells needs nothing: [`cell_index`](@ref) already answers it.
+"""
+cell_for!(archive, d) = cell_index(archive, d)
+
+# The cell key of a descriptor, for the archives keyed by a hashable value. The fast path is
+# a type check; the message on the slow path names the mismatch, because the raw `convert`
+# error from pairing a bounds-based problem (whose descriptors are `SVector`s) with an
+# archive keyed by tuples says nothing a user can act on.
+@inline function cell_key_of(::Type{D}, d) where {D}
+    d isa D && return d
+    try
+        return convert(D, d)
+    catch
+        throw(ArgumentError("a descriptor of type $(typeof(d)) cannot be a cell key of type $D: " *
+                            "the archive's `descriptor` type has to match what the problem returns -- " *
+                            "a problem built with `bounds` returns an SVector, one built with `categories` returns a Tuple"))
+    end
+end
+
 function add_to_cells!(archive::CellArchive{G,F,D,P}, x, ev::Evaluation{<:Real}) where {G,F,D,P}
-    i = cell_index(archive, ev.descriptor)
+    i = cell_for!(archive, ev.descriptor)
     fitness = stored_fitness(F, ev.fitness)
     phenotype = stored_phenotype(P, ev.phenotype)
     i == 0 && return outside_result(F)
@@ -174,7 +203,7 @@ function add_batch_to_cells!(archive::CellArchive{G,F,D,P}, xs::AbstractVector, 
     # a buffer.
     phenotypes = batch_phenotypes(P, n)
     for k in 1:n
-        i = cell_index(archive, evs[k].descriptor)
+        i = cell_for!(archive, evs[k].descriptor)
         fitness = stored_fitness(F, evs[k].fitness)
         store_phenotype!(phenotypes, k, stored_phenotype(P, evs[k].phenotype))
         cells[k] = i

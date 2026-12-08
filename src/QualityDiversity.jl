@@ -43,12 +43,14 @@ include("archives/sliding.jl")
 include("archives/nearest_centroid.jl")
 include("archives/cvt.jl")
 include("archives/categorical.jl")
+include("archives/unstructured_categorical.jl")
 include("archives/unstructured.jl")
 include("archives/dns.jl")
 include("archives/density.jl")
 include("archives/threshold.jl")
 include("archives/spread.jl")
 include("archives/pareto.jl")
+include("archives/unstructured_categorical_pareto.jl")
 include("archives/gradient.jl")
 include("archives/device_cell_archive.jl")
 include("archives/device_grid.jl")
@@ -83,8 +85,8 @@ include("testing.jl")
 # submodule. Use them with a qualified name, `QualityDiversity.ObjectiveRanker()`.
 export AbstractQDProblem, AbstractStochasticQDProblem, AbstractArchive, AbstractVariation, AbstractEmitter
 export Evaluation, QDAlgorithm, QDProblem, StochasticQDProblem, Sampled, SampledSpread
-export GridArchive, SlidingBoundariesArchive, CVTArchive, CategoricalArchive, UnstructuredArchive, DNSArchive, DensityArchive, ThresholdArchive,
-    SpreadArchive, ParetoGridArchive, GradientArchive, DeviceGridArchive, DeviceCVTArchive
+export GridArchive, SlidingBoundariesArchive, CVTArchive, CategoricalArchive, UnstructuredCategoricalArchive, UnstructuredArchive, DNSArchive, DensityArchive, ThresholdArchive,
+    SpreadArchive, ParetoGridArchive, UnstructuredCategoricalParetoArchive, GradientArchive, DeviceGridArchive, DeviceCVTArchive
 export ThrowOutside, ClampOutside, RejectOutside
 export GaussianMutation, IsoLineVariation, PolynomialMutation, UniformCrossover
 export VariationEmitter, CMAEmitter, BanditScheduler, GradientArborescenceEmitter, GradientOperatorEmitter

@@ -62,10 +62,18 @@ QualityDiversity.density
 GradientArchive
 ```
 
-## Archives without cells
+## Archives without a fixed partition
+
+`UnstructuredArchive` decides whether two solutions share a cell by distance;
+[`UnstructuredCategoricalArchive`](@ref) decides it by `isequal` on a hashable descriptor
+and creates the cell when the descriptor is first seen, which is what to use when the
+values a descriptor can take are discrete and not known before the search runs.
 
 ```@docs
 UnstructuredArchive
+UnstructuredCategoricalArchive
+QualityDiversity.cell_for!
+QualityDiversity.cell_key
 DNSArchive
 ```
 
@@ -84,6 +92,8 @@ Main.QualityDiversityTablesExt
 
 ```@docs
 ParetoGridArchive
+UnstructuredCategoricalParetoArchive
+QualityDiversity.AbstractParetoArchive
 QualityDiversity.n_solutions
 QualityDiversity.DuplicatePolicy
 QualityDiversity.RejectDuplicates

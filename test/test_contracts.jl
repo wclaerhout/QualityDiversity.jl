@@ -62,7 +62,8 @@ const EXPORTS = [:AbstractArchive, :AbstractEmitter, :AbstractQDProblem, :Abstra
                  :IsoLineVariation, :MAPElites, :MELS, :MOME, :OMGMEGA, :ParetoGridArchive, :PolynomialMutation,
                  :QDAlgorithm, :QDProblem, :QualityDiversity, :RejectOutside, :Sampled, :SampledSpread,
                  :SlidingBoundariesArchive, :SpreadArchive, :StochasticQDProblem, :ThresholdArchive, :ThrowOutside,
-                 :UniformCrossover, :UnstructuredArchive, :VariationEmitter,
+                 :UniformCrossover, :UnstructuredArchive, :UnstructuredCategoricalArchive,
+                 :UnstructuredCategoricalParetoArchive, :VariationEmitter,
                  :coverage, :cqd_score, :global_hypervolume, :hypervolume, :init, :max_fitness, :mean_fitness, :qd_score,
                  :solve, :solve!, :step!]
 
