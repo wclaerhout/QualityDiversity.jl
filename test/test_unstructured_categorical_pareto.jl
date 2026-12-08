@@ -155,6 +155,21 @@ cpa(; kwargs...) = UnstructuredCategoricalParetoArchive{Vector{Float64}}(;
         @test reference_point(a) == SVector(0.0, 0.0)
     end
 
+    @testset "works with MOME" begin
+        # `categories` so the problem returns Tuple descriptors, as a categorically keyed
+        # archive takes; two objectives, so the archive keeps a front per cell.
+        prob = QDProblem(x -> ([sum(x), -sum(abs2, x)],
+                               (clamp(round(Int, 4x[1]), 0, 4), clamp(round(Int, 4x[2]), 0, 4)));
+                         init=rng -> rand(rng, 2), categories=(0:4, 0:4))
+        archive = UnstructuredCategoricalParetoArchive{Vector{Float64}}(;
+            reference_point=[-10.0, -10.0], capacity=200, max_front=4,
+            descriptor=Tuple{Int,Int})
+        res = solve(prob, MOME(archive; variation=GaussianMutation(0.1), batch_size=16);
+                    budget=400, rng=Xoshiro(5))
+        @test length(res.archive) > 1
+        @test n_solutions(res.archive) >= length(res.archive)
+    end
+
     @testset "a descriptor type that no grid could enumerate" begin
         # Strings of unbounded length: the case the archive exists for.
         a = UnstructuredCategoricalParetoArchive{Vector{Float64}}(; reference_point=[0.0, 0.0],

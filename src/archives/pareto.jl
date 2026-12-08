@@ -302,7 +302,7 @@ dominates(a::SVector{M}, b::SVector{M}) where {M} = all(a .>= b) && any(a .> b)
 objectives(archive::AbstractParetoArchive, ev::Evaluation) = objectives(archive, ev.fitness)
 
 function objectives(archive::AbstractParetoArchive{G,M}, fitness) where {G,M}
-    throw(ArgumentError("the fitness of a solution must be a vector of $M objectives for a ParetoGridArchive, got a $(typeof(fitness))"))
+    throw(ArgumentError("the fitness of a solution must be a vector of $M objectives for a $(nameof(typeof(archive))), got a $(typeof(fitness))"))
 end
 
 function objectives(archive::AbstractParetoArchive{G,M}, fitness::AbstractVector) where {G,M}
@@ -533,8 +533,8 @@ is by then, so the archive afterwards is the one that adding them one at a time 
 solution that another solution of the batch beats is removed, and one reported `Rejected`
 can still enter a front in which a solution before it in the batch made room.
 """
-function add_batch!(archive::ParetoGridArchive{G,M,N,O,P}, xs::AbstractVector,
-                    evs::AbstractVector) where {G,M,N,O,P}
+function add_batch!(archive::AbstractParetoArchive{G,M,D,P}, xs::AbstractVector,
+                    evs::AbstractVector) where {G,M,D,P}
     length(xs) == length(evs) ||
         throw(ArgumentError("got $(length(xs)) solutions but $(length(evs)) evaluations"))
     Base.require_one_based_indexing(xs, evs)
@@ -553,7 +553,7 @@ function add_batch!(archive::ParetoGridArchive{G,M,N,O,P}, xs::AbstractVector,
         fitness[k] = objectives(archive, evs[k])
         phenotype = stored_phenotype(P, evs[k].phenotype)
         phenotypes === nothing || (phenotypes[k] = phenotype)
-        i = cell_index(archive, evs[k].descriptor)
+        i = cell_for!(archive, evs[k].descriptor)
         cells[k] = i
         if i == 0
             results[k] = outside_result(Float64)
@@ -643,10 +643,10 @@ function global_hypervolume(archive::AbstractParetoArchive)
 end
 
 max_fitness(archive::AbstractParetoArchive) =
-    throw(ArgumentError("max_fitness is not defined for a ParetoGridArchive, which has several objectives: use max_hypervolume or max_scores"))
+    throw(ArgumentError("max_fitness is not defined for a $(nameof(typeof(archive))), which has several objectives: use max_hypervolume or max_scores"))
 
 mean_fitness(archive::AbstractParetoArchive) =
-    throw(ArgumentError("mean_fitness is not defined for a ParetoGridArchive, which has several objectives"))
+    throw(ArgumentError("mean_fitness is not defined for a $(nameof(typeof(archive))), which has several objectives"))
 
 """
     max_scores(archive::ParetoGridArchive) -> SVector

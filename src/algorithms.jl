@@ -459,7 +459,7 @@ end
 
 MOME over a given archive: `archive` with one [`VariationEmitter`](@ref).
 """
-function MOME(archive::ParetoGridArchive; batch_size::Integer=64,
+function MOME(archive::AbstractParetoArchive; batch_size::Integer=64,
               variation::AbstractVariation=GaussianMutation(0.1))
     return variation_algorithm(archive; batch_size, variation)
 end
