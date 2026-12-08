@@ -90,6 +90,10 @@ end
     reference = QD.reference_point(bisphere)
     test_front_archive(() -> ParetoGridArchive(objectives; dims=(5, 5), reference_point=reference, phenotype=String), objectives)
     test_front_archive(() -> ParetoGridArchive(objectives; dims=(3, 3), reference_point=reference, max_front=4, phenotype=String), objectives)
+    test_front_archive(() -> ParetoGridArchive(objectives; dims=(5, 5), reference_point=reference, phenotype=String,
+                                               duplicates=QD.RejectSamePhenotype()), objectives)
+    test_front_archive(() -> ParetoGridArchive(objectives; dims=(3, 3), reference_point=reference, max_front=4, phenotype=String,
+                                               duplicates=QD.RejectSamePhenotype(), full_front=QD.ReplaceCrowded()), objectives)
 end
 
 @testset "archives without a phenotype store none" begin

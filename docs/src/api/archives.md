@@ -88,6 +88,7 @@ QualityDiversity.n_solutions
 QualityDiversity.DuplicatePolicy
 QualityDiversity.RejectDuplicates
 QualityDiversity.KeepDuplicates
+QualityDiversity.RejectSamePhenotype
 QualityDiversity.FullFrontPolicy
 QualityDiversity.RejectNewcomer
 QualityDiversity.ReplaceCrowded
