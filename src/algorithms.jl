@@ -156,13 +156,14 @@ end
 
 CMA-ME (Fontaine et al., 2020): a [`GridArchive`](@ref) with `dims` cells along each
 descriptor dimension, similar to [`MAPElites`](@ref), and `n_emitters` independent
-[`CMAEmitter`](@ref)s, each with its own search distribution. The emitters are the
-(two-stage) improvement emitter of the paper: candidates that end up in a new cell are
-ranked first, second are the candidates that improve an existing elite (ranked on improvement),
-and last the candidates that are rejected. When a batch is entirely rejected, the emitter restarts from a random elite.
-The paper runs 15 emitters of 37 candidates; the default is
-5 emitters with the batch size of CMA-ES, `4 + floor(3 log(dim))`, so pass
-`n_emitters=15, batch_size=37` for its settings.
+[`CMAEmitter`](@ref)s, each with its own search distribution. Each emitter is the
+improvement emitter of the paper, which ranks candidates in two stages: first those that
+found a new cell, by fitness; then those that improved an occupied cell, by how much
+they gained over its elite; last those the archive rejected. Only the accepted
+candidates are recombined into the next mean, and an emitter restarts from a random
+elite when the archive rejects its whole batch. The paper runs 15 emitters of 37
+candidates; the default is 5 emitters with the batch size of CMA-ES,
+`4 + floor(3 log(dim))`, so pass `n_emitters=15, batch_size=37` for its settings.
 
 `sigma0` is the initial step size of the search distributions and has no default,
 because it depends on the scale of the solutions. The solutions must be real vectors;
@@ -218,24 +219,34 @@ end
            lower=-Inf, upper=Inf, bounds=nothing, genotype=default_genotype(prob),
            fitness=Float64, outside=ClampOutside(), phenotype=Nothing) -> QDAlgorithm
 
-CMA-MAE (Fontaine and Nikolaidis, 2023): [`CMAME`](@ref) where each cell keeps an
-acceptance threshold ``t_e`` that trails behind the fitness of its elites. Emitters
-keep optimizing in a cell until its threshold catches up, and only then move on.
-So the method anneals from pure optimization (CMA-ES) to pure exploration (CMA-ME).
-
-Candidates are ranked by ``f(\\theta) - t_e``, and a candidate with ``f(\\theta) > t_e``
-replaces the elite of its cell, even if it is worse, and moves the threshold as
+CMA-MAE (Fontaine and Nikolaidis, 2023): the grid and the [`CMAEmitter`](@ref)s of
+[`CMAME`](@ref), with a [`ThresholdArchive`](@ref) around the grid. Each cell keeps an
+acceptance threshold ``t_e`` that rises slowly toward the fitness of its elites, so a
+cell keeps rewarding improvement until its threshold catches up. A candidate with
+``f(\\theta) > t_e`` replaces the elite of its cell, even if it is worse, and moves the
+threshold by
 
 ```math
 t_e \\leftarrow (1 - \\alpha)\\, t_e + \\alpha\\, f(\\theta),
 ```
 
-with ``t_e`` starting at `threshold_min` and ``\\alpha`` = `learning_rate`. In the limits
-``\\alpha = 0`` and ``\\alpha = 1`` it reduces to CMA-ES and CMA-ME (under the paper's
-restart and selection assumptions). Because elites can get worse, `solve` returns the
-result archive, which holds the best solution of every cell. The paper runs 15
-emitters of 36 candidates with ``\\alpha = 0.01``. Other arguments are those of
-[`CMAME`](@ref), without `device`.
+the rule for one solution; a batch moves it by the batch rule of the paper (see
+[`ThresholdArchive`](@ref)). Here ``\\alpha`` is `learning_rate`, and every ``t_e``
+starts at `threshold_min`, which has no default: pass the lowest fitness the problem
+can produce. ``\\alpha`` blends between optimization and exploration: with
+``\\alpha = 0`` the thresholds never move and the emitters optimize the fitness as
+CMA-ES does, and with ``\\alpha = 1`` the threshold is the fitness of the elite, as in
+CMA-ME (under the paper's assumptions on restarts and selection).
+
+The emitter rules differ from those of [`CMAME`](@ref): candidates are ranked by their
+improvement ``f(\\theta) - t_e`` alone ([`ImprovementRanker`](@ref)), the best half is
+recombined ([`MuSelection`](@ref)), and an emitter restarts only when its search
+converges ([`ConvergenceRestart`](@ref)). Because the elites of the archive can get
+worse, `solve` returns its [`result_archive`](@ref QualityDiversity.result_archive),
+which holds the best solution found in every cell. The paper runs 15 emitters of 36
+candidates with ``\\alpha = 0.01``; see [`CMAME`](@ref) for the default. The other
+arguments are those of [`CMAME`](@ref), without `device`: the threshold archive runs
+on the host.
 
 # Example
 

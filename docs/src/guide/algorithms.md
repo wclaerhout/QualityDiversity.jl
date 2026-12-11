@@ -7,16 +7,17 @@ CurrentModule = QualityDiversity
 Every algorithm is an archive and a tuple of emitters. The constructors below choose
 both with the rules of the paper that introduced the algorithm, with one exception:
 [`CMAME`](@ref) and [`CMAMAE`](@ref) run five emitters with the batch size of CMA-ES
-rather than the 15 emitters of 36 candidates of the papers, which cost about ten times
-more evaluations per round; pass `n_emitters=15, batch_size=36` for the papers'
-settings. The API reference gives every keyword.
+rather than the 15 emitters of the papers, 37 candidates each for CMA-ME and 36 for
+CMA-MAE, which cost about ten times more evaluations per round; pass
+`n_emitters=15, batch_size=37` or `batch_size=36` for the papers' settings. The API
+reference gives every keyword.
 
 ## Algorithms
 
 | Constructor | Algorithm | Archive | Emitters | Use it when |
 |---|---|---|---|---|
 | [`MAPElites`](@ref) | MAP-Elites (Mouret and Clune, 2015) | [`GridArchive`](@ref), or [`CategoricalArchive`](@ref) for discrete descriptors | one [`VariationEmitter`](@ref) | any genotype; the first thing to try |
-| [`CMAME`](@ref) | CMA-ME (Fontaine et al., 2020) | [`GridArchive`](@ref) | five [`CMAEmitter`](@ref)s (15 × 36 in the paper) | real-vector genotypes, especially many parameters |
+| [`CMAME`](@ref) | CMA-ME (Fontaine et al., 2020) | [`GridArchive`](@ref) | five [`CMAEmitter`](@ref)s (15 × 37 in the paper) | real-vector genotypes, especially many parameters |
 | [`CMAMAE`](@ref) | CMA-MAE (Fontaine and Nikolaidis, 2023) | [`ThresholdArchive`](@ref) around a grid | five [`CMAEmitter`](@ref)s (15 × 36 in the paper) | as CMA-ME, when fitness should count for more |
 | [`CMAMEGA`](@ref) | CMA-MEGA (Fontaine and Nikolaidis, 2021) | [`GridArchive`](@ref) | one [`GradientArborescenceEmitter`](@ref) | the fitness and descriptor have gradients |
 | [`CMAMAEGA`](@ref) | CMA-MAEGA (Fontaine and Nikolaidis, 2023) | [`ThresholdArchive`](@ref) around a grid | one [`GradientArborescenceEmitter`](@ref) | as CMA-MEGA, when fitness should count for more |
