@@ -3,33 +3,35 @@
               genotype=default_genotype(prob), fitness=Float64, outside=ClampOutside(),
               phenotype=Nothing, device=nothing) -> QDAlgorithm
 
-MAP-Elites: an archive laid out by the problem's descriptor space, and one
-[`VariationEmitter`](@ref) that applies the `variation` operator to
-`batch_size` children per round, with parents chosen uniformly from the
-archive. `variation` can be a mutation such as [`GaussianMutation`](@ref) or a
-crossover such as [`IsoLineVariation`](@ref).
+MAP-Elites (Mouret and Clune, 2015): the original quality-diversity algorithm. It keeps
+the best solution found in each cell of descriptor space, and every round varies elites
+chosen uniformly at random to fill empty cells or improve occupied ones.
 
-For a problem with `descriptor_bounds`, the archive is a [`GridArchive`](@ref)
-with `dims` cells along each descriptor dimension, laid out over `bounds`, by default
-the bounds of the problem; `dims` is required. For a problem with
-[`descriptor_categories`](@ref QualityDiversity.descriptor_categories), it is a
-[`CategoricalArchive`](@ref) with one cell for each combination of categories;
-`dims` and `bounds` do not apply and are an error. `outside` and `phenotype` are
-passed to the archive; see [`GridArchive`](@ref) and [`CategoricalArchive`](@ref).
-A descriptor outside the bounds goes to the nearest cell by default, as in pyribs and
-QDax, so that a random initial population never stops a run; pass
-`outside=ThrowOutside()` to catch a descriptor function that does not match its
-bounds. A category has no nearest cell, so the default for a problem with categories
-is `ThrowOutside()`.
-A problem that returns a phenotype needs `phenotype` set to its type. The archive
-stores genotypes of the type that `random_solution` returns, see
-[`default_genotype`](@ref QualityDiversity.default_genotype); `genotype` overrides it.
+Here one [`VariationEmitter`](@ref) makes `batch_size` children per round with
+`variation`, a mutation such as [`GaussianMutation`](@ref) or a crossover such as
+[`IsoLineVariation`](@ref).
+
+The archive follows the problem's descriptor space. With `descriptor_bounds` it is a
+[`GridArchive`](@ref) with `dims` cells along each dimension over `bounds`, by default
+the problem's; `dims` is required. With
+[`descriptor_categories`](@ref QualityDiversity.descriptor_categories) it is a
+[`CategoricalArchive`](@ref) with one cell for each combination of categories, and
+`dims` and `bounds` are an error. For any other archive, such as a [`CVTArchive`](@ref),
+build it and pass it to `MAPElites(archive)`.
+
+A descriptor outside the bounds goes to the nearest cell, as in pyribs and QDax, so a
+random initial population never stops a run; `outside=ThrowOutside()` catches a
+descriptor function that does not match its bounds. A category has no nearest cell, so
+with categories the default is `ThrowOutside()`. `phenotype` is the type of the
+phenotype the problem returns, if any, and `genotype` the type of the stored genotypes,
+by default that of `random_solution` (see
+[`default_genotype`](@ref QualityDiversity.default_genotype)).
 
 Everything runs on the host unless `device` names an array type, such as `CuArray`:
-then the archive is a [`DeviceGridArchive`](@ref) in arrays of that type and the
-emitter a [`DeviceVariationEmitter`](@ref), so the variation, the evaluation and the
-insertion of a batch stay on the device. That needs a problem with `descriptor_bounds`,
-real-vector genotypes, no phenotype, and a `variation` that the device emitter supports.
+then the archive is a [`DeviceGridArchive`](@ref) and the emitter a
+[`DeviceVariationEmitter`](@ref), so variation, evaluation and insertion stay on the
+device. This needs a problem with `descriptor_bounds`, real-vector genotypes, no
+phenotype, and a `variation` the device emitter supports.
 
 # Example
 
@@ -53,11 +55,12 @@ function MAPElites(prob::AbstractQDProblem; dims::Union{Tuple,Nothing}=nothing,
     return variation_algorithm(archive; batch_size, variation)
 end
 
-# The `outside` policy of the algorithm constructors: the nearest cell, as pyribs and
-# QDax do, except for a problem with categories, which cannot be clamped.
-default_outside(prob::AbstractQDProblem) = default_outside(descriptor_space(prob))
-default_outside(::Tuple) = ClampOutside()
-default_outside(::DescriptorCategories) = ThrowOutside()
+# The `outside` policy of the algorithm constructors. Bounds, a tuple of (lo, hi) pairs,
+# clamp a descriptor to the nearest cell, as pyribs and QDax do; categories have no
+# nearest cell, so a descriptor outside them throws by default.
+default_outside(prob::AbstractQDProblem) = space_default_outside(descriptor_space(prob))
+space_default_outside(::Tuple) = ClampOutside()
+space_default_outside(::DescriptorCategories) = ThrowOutside()
 
 # The archive of `MAPElites(prob; ...)`: a grid over the descriptor bounds, on the host or
 # on `device`, or a CategoricalArchive for a problem with descriptor categories.
@@ -74,7 +77,7 @@ function map_elites_archive(::Nothing, ::DescriptorCategories, prob, dims, bound
 end
 
 function map_elites_archive(::Type, ::DescriptorCategories, prob, dims, bounds, genotype, fitness, outside, phenotype)
-    throw(ArgumentError("a DeviceGridArchive needs a problem with descriptor_bounds; one with descriptor_categories runs on the host"))
+    throw(ArgumentError("device does not apply to a problem with descriptor_categories: a CategoricalArchive runs on the host only, so leave out device"))
 end
 
 # The grid of the `(prob; ...)` constructors over `bounds`, by default those of the
@@ -118,11 +121,18 @@ end
     MAPElites(archive::AbstractArchive; batch_size=64, variation=GaussianMutation(0.1))
         -> QDAlgorithm
 
-MAP-Elites over any archive: `archive` with one [`VariationEmitter`](@ref) that
-applies `variation` to `batch_size` children per round, or a
-[`DeviceVariationEmitter`](@ref) for a [`DeviceCellArchive`](@ref). Use it to run MAP-Elites
-with an archive other than the grid, such as a [`CVTArchive`](@ref) or a
-[`DeviceCVTArchive`](@ref).
+The same algorithm as `MAPElites(prob; dims)`, but
+with an archive you build yourself. That form builds a [`GridArchive`](@ref), a
+[`CategoricalArchive`](@ref) or a [`DeviceGridArchive`](@ref); use this one for any other
+archive, such as a [`CVTArchive`](@ref), a [`SlidingBoundariesArchive`](@ref), an
+[`UnstructuredArchive`](@ref) or a [`DeviceCVTArchive`](@ref), or for one of those three
+with settings its keywords do not cover.
+
+`archive` gets one [`VariationEmitter`](@ref) that applies `variation` to `batch_size`
+children per round, or a [`DeviceVariationEmitter`](@ref) for a
+[`DeviceCellArchive`](@ref). The archive keeps its own settings, including `outside`:
+archives built directly throw for a descriptor outside their bounds unless given
+`outside=ClampOutside()`, where `MAPElites(prob; dims)` clamps by default.
 
 # Example
 
@@ -145,13 +155,15 @@ end
           outside=ClampOutside(), phenotype=Nothing, device=nothing) -> QDAlgorithm
 
 CMA-ME (Fontaine et al., 2020): a [`GridArchive`](@ref) with `dims` cells along each
-descriptor dimension, as for [`MAPElites`](@ref), and `n_emitters` independent
-[`CMAEmitter`](@ref)s, each with its own search distribution. The emitters are the
-improvement emitter of the paper: candidates ranked by what the archive did with them,
-the ones the archive accepted recombined, and a restart from a random elite when a
-batch is rejected entirely. The paper runs 15 emitters of 36 candidates; the default is
-5 emitters with the batch size of CMA-ES, `4 + floor(3 log(dim))`, so pass
-`n_emitters=15, batch_size=36` for its settings.
+descriptor dimension, similar to [`MAPElites`](@ref), and `n_emitters` independent
+[`CMAEmitter`](@ref)s, each with its own search distribution. Each emitter is the
+improvement emitter of the paper, which ranks candidates in two stages: first those that
+found a new cell, by fitness; then those that improved an occupied cell, by how much
+they gained over its elite; last those the archive rejected. Only the accepted
+candidates are recombined into the next mean, and an emitter restarts from a random
+elite when the archive rejects its whole batch. The paper runs 15 emitters of 37
+candidates; the default is 5 emitters with the batch size of CMA-ES,
+`4 + floor(3 log(dim))`, so pass `n_emitters=15, batch_size=37` for its settings.
 
 `sigma0` is the initial step size of the search distributions and has no default,
 because it depends on the scale of the solutions. The solutions must be real vectors;
@@ -171,7 +183,7 @@ emitters, hundreds rather than five.
 ```julia
 prob = QualityDiversity.Benchmarks.Rastrigin(10)
 result = solve(prob, CMAME(prob; dims=(20, 20), sigma0=1.0); budget=50_000, rng=Xoshiro(1))
-qd_score(result.archive; offset=fitness_offset(prob))
+qd_score(result.archive; offset=QualityDiversity.fitness_offset(prob))
 ```
 """
 function CMAME(prob::AbstractQDProblem; dims::Tuple, sigma0::Real,
@@ -207,16 +219,44 @@ end
            lower=-Inf, upper=Inf, bounds=nothing, genotype=default_genotype(prob),
            fitness=Float64, outside=ClampOutside(), phenotype=Nothing) -> QDAlgorithm
 
-CMA-MAE (Fontaine and Nikolaidis, 2023): [`CMAEmitter`](@ref)s as for [`CMAME`](@ref)
-but ranking candidates by their improvement over the threshold of their cell,
-recombining the best half, and restarting only on convergence, over a
-[`ThresholdArchive`](@ref) around a [`GridArchive`](@ref). `threshold_min`, the
-lowest fitness the problem can produce, and `learning_rate` are those of the
-[`ThresholdArchive`](@ref). Because the elites of that archive can get worse, `solve`
-returns its result archive, which holds the best solution of every cell. The paper
-runs 15 emitters of 36 candidates; see [`CMAME`](@ref) for the default. The other
+CMA-MAE (Fontaine and Nikolaidis, 2023): the grid and the [`CMAEmitter`](@ref)s of
+[`CMAME`](@ref), with a [`ThresholdArchive`](@ref) around the grid. Each cell keeps an
+acceptance threshold ``t_e`` that rises slowly toward the fitness of its elites, so a
+cell keeps rewarding improvement until its threshold catches up. A candidate with
+``f(\\theta) > t_e`` replaces the elite of its cell, even if it is worse, and moves the
+threshold by
+
+```math
+t_e \\leftarrow (1 - \\alpha)\\, t_e + \\alpha\\, f(\\theta),
+```
+
+the rule for one solution; a batch moves it by the batch rule of the paper (see
+[`ThresholdArchive`](@ref)). Here ``\\alpha`` is `learning_rate`, and every ``t_e``
+starts at `threshold_min`, which has no default: pass the lowest fitness the problem
+can produce. ``\\alpha`` blends between optimization and exploration: with
+``\\alpha = 0`` the thresholds never move and the emitters optimize the fitness as
+CMA-ES does, and with ``\\alpha = 1`` the threshold is the fitness of the elite, as in
+CMA-ME (under the paper's assumptions on restarts and selection).
+
+The emitter rules differ from those of [`CMAME`](@ref): candidates are ranked by their
+improvement ``f(\\theta) - t_e`` alone ([`ImprovementRanker`](@ref)), the best half is
+recombined ([`MuSelection`](@ref)), and an emitter restarts only when its search
+converges ([`ConvergenceRestart`](@ref)). Because the elites of the archive can get
+worse, `solve` returns its [`result_archive`](@ref QualityDiversity.result_archive),
+which holds the best solution found in every cell. The paper runs 15 emitters of 36
+candidates with ``\\alpha = 0.01``; see [`CMAME`](@ref) for the default. The other
 arguments are those of [`CMAME`](@ref), without `device`: the threshold archive runs
 on the host.
+
+# Example
+
+```julia
+prob = QualityDiversity.Benchmarks.Rastrigin(10)
+offset = QualityDiversity.fitness_offset(prob)
+alg = CMAMAE(prob; dims=(20, 20), sigma0=1.0, threshold_min=-offset)
+result = solve(prob, alg; budget=50_000, rng=Xoshiro(1))
+qd_score(result.archive; offset)
+```
 """
 function CMAMAE(prob::AbstractQDProblem; dims::Tuple, sigma0::Real, threshold_min::Real,
                 learning_rate::Real=0.01, n_emitters::Integer=5,
@@ -240,25 +280,34 @@ end
         genotype=default_genotype(prob), fitness=Float64, outside=ClampOutside(),
         phenotype=Nothing) -> QDAlgorithm
 
-Density Descent Search with a kernel density estimate (DDS-KDE; Lee et al., 2024): a
-[`DensityArchive`](@ref) around a [`GridArchive`](@ref) with `dims` cells, and
-`n_emitters` [`CMAEmitter`](@ref)s that rank their candidates by the density of the
-descriptors found so far, lowest first, recombine the best half and restart on
-convergence, the settings of the paper. It searches for diversity alone: the fitness only
-decides which solution the grid keeps in a cell. `bandwidth`, `buffer_capacity` and
-`rng`, which drives the buffer, are the arguments of the [`DensityArchive`](@ref). For a
-reproducible run, seed `DDS` as well as `solve`, e.g. `rng=Xoshiro(1)`: without it, `rng`
-is `Random.default_rng()`, which the seed of `solve` does not set. The other arguments are
-those of
-[`CMAME`](@ref), without `device`: the density archive runs on the host.
+Density Descent Search with a kernel density estimate (DDS-KDE; Lee et al., 2024) moves
+toward the regions of descriptor space the run has seldom visited. It places a Gaussian
+bump of width `bandwidth` on each descriptor of a buffer of those found so far; their
+sum, the density, is high where the run has often been. Each CMA-ES search ranks its
+candidates by density, lowest first, and so follows the density downhill; as it fills a
+region, the density there rises and it moves on. `bandwidth` is typically set at 0.05.
+
+The buffer holds at most `buffer_capacity` descriptors. Once it is full, the `n`-th
+descriptor found replaces a random entry with probability `buffer_capacity / n`, so every
+descriptor found so far is equally likely to be in it and regions explored early still
+count as visited (reservoir sampling; see [`DensityArchive`](@ref)).
+
+`DDS` builds a [`DensityArchive`](@ref) around a [`GridArchive`](@ref) with `dims` cells,
+and `n_emitters` [`CMAEmitter`](@ref)s that rank their candidates by density, recombine the
+best half and restart on convergence, the settings of the paper. It searches for diversity
+alone: the fitness only decides which solution the grid keeps in a cell. `bandwidth`,
+`buffer_capacity` and `rng`, which drives the buffer, are the arguments of the
+[`DensityArchive`](@ref). For a reproducible run, seed `DDS` as well as `solve`, e.g.
+`rng=Xoshiro(1)`: without it, `rng` is `Random.default_rng()`, which the seed of `solve`
+does not set. The other arguments are those of [`CMAME`](@ref), without `device`: the
+density archive runs on the host.
 
 Density descent drives the searches toward empty regions, also out of the region where
 the problem's descriptors change. On a problem that clips its solutions to a box, such as
-`Rastrigin`, a search outside the box sees the descriptors of the edge of the box, and with
-the default `strategy` it seldom converges, so it seldom restarts. Pass the box as `lower`
-and `upper` to keep the searches inside. With `strategy=QualityDiversity.PyribsCMAES` such
-a search restarts, as in pyribs: its rank-one covariance term grows with the square of the
-step size, and the covariance matrix becomes ill-conditioned.
+`Rastrigin`, a search that leaves the box keeps drifting outside it: with the default
+`strategy` it seldom converges, so it seldom restarts. Pass the box as `lower` and `upper`
+to keep the searches inside. With `strategy=QualityDiversity.PyribsCMAES` such a search
+restarts sooner, as in pyribs by looking at the eigenvalues of the covariance matrix.
 
 # Example
 
@@ -376,12 +425,17 @@ end
             genotype=default_genotype(prob), fitness=Float64, outside=ClampOutside(),
             phenotype=Nothing) -> QDAlgorithm
 
-OMG-MEGA (Fontaine and Nikolaidis, 2021, "Differentiable Quality Diversity"): MAP-Elites
-whose children are gradient steps from their parents, a [`GradientArchive`](@ref) around a
-[`GridArchive`](@ref) with `dims` cells along each descriptor dimension and a
-[`GradientOperatorEmitter`](@ref). Every solution of the run is evaluated with its
-gradients; see [`evaluate_gradient`](@ref QualityDiversity.evaluate_gradient). `sigma0`, the
-standard deviation of the gradient coefficients, has no default; the paper uses `10` on the
+OMG-MEGA (Fontaine and Nikolaidis, 2021, "Differentiable Quality Diversity") is MAP-Elites
+with a gradient step in place of a random mutation. A child is its parent plus a random
+weighted sum of the gradients of the fitness and of each descriptor component. The weight
+of the fitness gradient is never negative, so the step does not lower the fitness to first
+order, while the weights of the descriptor gradients move the child in a random direction
+in descriptor space. `sigma0` is the standard deviation of these weights.
+
+`OMGMEGA` builds a [`GradientArchive`](@ref) around a [`GridArchive`](@ref) with `dims`
+cells along each descriptor dimension, and a [`GradientOperatorEmitter`](@ref). Every
+solution of the run is evaluated with its gradients; see [`evaluate_gradient`](@ref
+QualityDiversity.evaluate_gradient). `sigma0` has no default; the paper uses `10` on the
 sphere and Rastrigin benchmarks. The paper draws 36 children per round; the default
 `batch_size=64` is that of [`MAPElites`](@ref). The other arguments are those of
 [`MAPElites`](@ref) and [`GradientOperatorEmitter`](@ref).

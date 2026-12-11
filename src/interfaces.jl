@@ -294,7 +294,7 @@ end
     fitness_offset(prob::AbstractQDProblem)
 
 Offset that makes every attainable fitness non-negative, as the default
-`offset` of [`qd_score`](@ref). Optional; the default is `0`.
+`offset` of [`qd_score`](@ref). Optional; the default is `0`. Useful when scoring a negative fitness function (closer to 0 is better).
 """
 function fitness_offset end
 
