@@ -155,13 +155,14 @@ end
           outside=ClampOutside(), phenotype=Nothing, device=nothing) -> QDAlgorithm
 
 CMA-ME (Fontaine et al., 2020): a [`GridArchive`](@ref) with `dims` cells along each
-descriptor dimension, as for [`MAPElites`](@ref), and `n_emitters` independent
+descriptor dimension, similar to [`MAPElites`](@ref), and `n_emitters` independent
 [`CMAEmitter`](@ref)s, each with its own search distribution. The emitters are the
-improvement emitter of the paper: candidates ranked by what the archive did with them,
-the ones the archive accepted recombined, and a restart from a random elite when a
-batch is rejected entirely. The paper runs 15 emitters of 36 candidates; the default is
+(two-stage) improvement emitter of the paper: candidates that end up in a new cell are
+ranked first, second are the candidates that improve an existing elite (ranked on improvement),
+and last the candidates that are rejected. When a batch is entirely rejected, the emitter restarts from a random elite.
+The paper runs 15 emitters of 37 candidates; the default is
 5 emitters with the batch size of CMA-ES, `4 + floor(3 log(dim))`, so pass
-`n_emitters=15, batch_size=36` for its settings.
+`n_emitters=15, batch_size=37` for its settings.
 
 `sigma0` is the initial step size of the search distributions and has no default,
 because it depends on the scale of the solutions. The solutions must be real vectors;
@@ -181,7 +182,7 @@ emitters, hundreds rather than five.
 ```julia
 prob = QualityDiversity.Benchmarks.Rastrigin(10)
 result = solve(prob, CMAME(prob; dims=(20, 20), sigma0=1.0); budget=50_000, rng=Xoshiro(1))
-qd_score(result.archive; offset=fitness_offset(prob))
+qd_score(result.archive; offset=QualityDiversity.fitness_offset(prob))
 ```
 """
 function CMAME(prob::AbstractQDProblem; dims::Tuple, sigma0::Real,
@@ -217,16 +218,34 @@ end
            lower=-Inf, upper=Inf, bounds=nothing, genotype=default_genotype(prob),
            fitness=Float64, outside=ClampOutside(), phenotype=Nothing) -> QDAlgorithm
 
-CMA-MAE (Fontaine and Nikolaidis, 2023): [`CMAEmitter`](@ref)s as for [`CMAME`](@ref)
-but ranking candidates by their improvement over the threshold of their cell,
-recombining the best half, and restarting only on convergence, over a
-[`ThresholdArchive`](@ref) around a [`GridArchive`](@ref). `threshold_min`, the
-lowest fitness the problem can produce, and `learning_rate` are those of the
-[`ThresholdArchive`](@ref). Because the elites of that archive can get worse, `solve`
-returns its result archive, which holds the best solution of every cell. The paper
-runs 15 emitters of 36 candidates; see [`CMAME`](@ref) for the default. The other
-arguments are those of [`CMAME`](@ref), without `device`: the threshold archive runs
-on the host.
+CMA-MAE (Fontaine and Nikolaidis, 2023): [`CMAME`](@ref) where each cell keeps an
+acceptance threshold ``t_e`` that trails behind the fitness of its elites. Emitters
+keep optimizing in a cell until its threshold catches up, and only then move on.
+So the method anneals from pure optimization (CMA-ES) to pure exploration (CMA-ME).
+
+Candidates are ranked by ``f(\\theta) - t_e``, and a candidate with ``f(\\theta) > t_e``
+replaces the elite of its cell, even if it is worse, and moves the threshold as
+
+```math
+t_e \\leftarrow (1 - \\alpha)\\, t_e + \\alpha\\, f(\\theta),
+```
+
+with ``t_e`` starting at `threshold_min` and ``\\alpha`` = `learning_rate`. In the limits
+``\\alpha = 0`` and ``\\alpha = 1`` it reduces to CMA-ES and CMA-ME (under the paper's
+restart and selection assumptions). Because elites can get worse, `solve` returns the
+result archive, which holds the best solution of every cell. The paper runs 15
+emitters of 36 candidates with ``\\alpha = 0.01``. Other arguments are those of
+[`CMAME`](@ref), without `device`.
+
+# Example
+
+```julia
+prob = QualityDiversity.Benchmarks.Rastrigin(10)
+offset = QualityDiversity.fitness_offset(prob)
+alg = CMAMAE(prob; dims=(20, 20), sigma0=1.0, threshold_min=-offset)
+result = solve(prob, alg; budget=50_000, rng=Xoshiro(1))
+qd_score(result.archive; offset)
+```
 """
 function CMAMAE(prob::AbstractQDProblem; dims::Tuple, sigma0::Real, threshold_min::Real,
                 learning_rate::Real=0.01, n_emitters::Integer=5,
