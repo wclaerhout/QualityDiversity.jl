@@ -280,25 +280,34 @@ end
         genotype=default_genotype(prob), fitness=Float64, outside=ClampOutside(),
         phenotype=Nothing) -> QDAlgorithm
 
-Density Descent Search with a kernel density estimate (DDS-KDE; Lee et al., 2024): a
-[`DensityArchive`](@ref) around a [`GridArchive`](@ref) with `dims` cells, and
-`n_emitters` [`CMAEmitter`](@ref)s that rank their candidates by the density of the
-descriptors found so far, lowest first, recombine the best half and restart on
-convergence, the settings of the paper. It searches for diversity alone: the fitness only
-decides which solution the grid keeps in a cell. `bandwidth`, `buffer_capacity` and
-`rng`, which drives the buffer, are the arguments of the [`DensityArchive`](@ref). For a
-reproducible run, seed `DDS` as well as `solve`, e.g. `rng=Xoshiro(1)`: without it, `rng`
-is `Random.default_rng()`, which the seed of `solve` does not set. The other arguments are
-those of
-[`CMAME`](@ref), without `device`: the density archive runs on the host.
+Density Descent Search with a kernel density estimate (DDS-KDE; Lee et al., 2024) moves
+toward the regions of descriptor space the run has seldom visited. It places a Gaussian
+bump of width `bandwidth` on each descriptor of a buffer of those found so far; their
+sum, the density, is high where the run has often been. Each CMA-ES search ranks its
+candidates by density, lowest first, and so follows the density downhill; as it fills a
+region, the density there rises and it moves on. `bandwidth` is typically set at 0.05.
+
+The buffer holds at most `buffer_capacity` descriptors. Once it is full, the `n`-th
+descriptor found replaces a random entry with probability `buffer_capacity / n`, so every
+descriptor found so far is equally likely to be in it and regions explored early still
+count as visited (reservoir sampling; see [`DensityArchive`](@ref)).
+
+`DDS` builds a [`DensityArchive`](@ref) around a [`GridArchive`](@ref) with `dims` cells,
+and `n_emitters` [`CMAEmitter`](@ref)s that rank their candidates by density, recombine the
+best half and restart on convergence, the settings of the paper. It searches for diversity
+alone: the fitness only decides which solution the grid keeps in a cell. `bandwidth`,
+`buffer_capacity` and `rng`, which drives the buffer, are the arguments of the
+[`DensityArchive`](@ref). For a reproducible run, seed `DDS` as well as `solve`, e.g.
+`rng=Xoshiro(1)`: without it, `rng` is `Random.default_rng()`, which the seed of `solve`
+does not set. The other arguments are those of [`CMAME`](@ref), without `device`: the
+density archive runs on the host.
 
 Density descent drives the searches toward empty regions, also out of the region where
 the problem's descriptors change. On a problem that clips its solutions to a box, such as
-`Rastrigin`, a search outside the box sees the descriptors of the edge of the box, and with
-the default `strategy` it seldom converges, so it seldom restarts. Pass the box as `lower`
-and `upper` to keep the searches inside. With `strategy=QualityDiversity.PyribsCMAES` such
-a search restarts, as in pyribs: its rank-one covariance term grows with the square of the
-step size, and the covariance matrix becomes ill-conditioned.
+`Rastrigin`, a search that leaves the box keeps drifting outside it: with the default
+`strategy` it seldom converges, so it seldom restarts. Pass the box as `lower` and `upper`
+to keep the searches inside. With `strategy=QualityDiversity.PyribsCMAES` such a search
+restarts sooner, as in pyribs by looking at the eigenvalues of the covariance matrix.
 
 # Example
 
@@ -416,12 +425,17 @@ end
             genotype=default_genotype(prob), fitness=Float64, outside=ClampOutside(),
             phenotype=Nothing) -> QDAlgorithm
 
-OMG-MEGA (Fontaine and Nikolaidis, 2021, "Differentiable Quality Diversity"): MAP-Elites
-whose children are gradient steps from their parents, a [`GradientArchive`](@ref) around a
-[`GridArchive`](@ref) with `dims` cells along each descriptor dimension and a
-[`GradientOperatorEmitter`](@ref). Every solution of the run is evaluated with its
-gradients; see [`evaluate_gradient`](@ref QualityDiversity.evaluate_gradient). `sigma0`, the
-standard deviation of the gradient coefficients, has no default; the paper uses `10` on the
+OMG-MEGA (Fontaine and Nikolaidis, 2021, "Differentiable Quality Diversity") is MAP-Elites
+with a gradient step in place of a random mutation. A child is its parent plus a random
+weighted sum of the gradients of the fitness and of each descriptor component. The weight
+of the fitness gradient is never negative, so the step does not lower the fitness to first
+order, while the weights of the descriptor gradients move the child in a random direction
+in descriptor space. `sigma0` is the standard deviation of these weights.
+
+`OMGMEGA` builds a [`GradientArchive`](@ref) around a [`GridArchive`](@ref) with `dims`
+cells along each descriptor dimension, and a [`GradientOperatorEmitter`](@ref). Every
+solution of the run is evaluated with its gradients; see [`evaluate_gradient`](@ref
+QualityDiversity.evaluate_gradient). `sigma0` has no default; the paper uses `10` on the
 sphere and Rastrigin benchmarks. The paper draws 36 children per round; the default
 `batch_size=64` is that of [`MAPElites`](@ref). The other arguments are those of
 [`MAPElites`](@ref) and [`GradientOperatorEmitter`](@ref).
