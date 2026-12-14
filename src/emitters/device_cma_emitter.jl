@@ -18,38 +18,63 @@ added, its fitness values, descriptors and results are copied back once, and eac
 ranks its part and adapts its distribution as a `CMAEmitter` does, the searches in
 parallel on the threads of the host.
 
-The property `searches` holds the searches, for example to read their `iterations` and
-`restarts`.
+The emitter holds the settings and never changes. A run builds a
+[`DeviceCMAEmitterState`](@ref) with [`init_state`](@ref QualityDiversity.init_state),
+whose property `searches` holds the state of every search, for example to read their
+`iterations` and `restarts`.
 """
-mutable struct DeviceCMAEmitter{E<:CMAEmitter} <: AbstractEmitter
-    const searches::Vector{E}
-    # A batch was asked and is waiting for its results.
-    asked::Bool
+struct DeviceCMAEmitter{E<:CMAEmitter} <: AbstractEmitter
+    # The settings that every search shares.
+    search::E
+    n_emitters::Int
 end
 
 function DeviceCMAEmitter(dim::Integer; n_emitters::Integer, kwargs...)
     n_emitters >= 1 || throw(ArgumentError("n_emitters must be at least 1, got $n_emitters"))
-    first_search = CMAEmitter(dim; kwargs...)
-    searches = [first_search; [CMAEmitter(dim; kwargs...) for _ in 2:n_emitters]]
-    return DeviceCMAEmitter{typeof(first_search)}(searches, false)
+    search = CMAEmitter(dim; kwargs...)
+    return DeviceCMAEmitter{typeof(search)}(search, Int(n_emitters))
 end
 
-batch_size(emitter::DeviceCMAEmitter) = sum(batch_size, emitter.searches)
+"""
+    DeviceCMAEmitterState
+
+The state of a [`DeviceCMAEmitter`](@ref) during one run, which
+[`init_state`](@ref QualityDiversity.init_state) builds. The property `searches` holds a
+[`CMAEmitterState`](@ref) for every search, and `emitter` the emitter it was built from.
+"""
+mutable struct DeviceCMAEmitterState{C<:DeviceCMAEmitter,S<:CMAEmitterState} <: AbstractEmitter
+    const emitter::C
+    const searches::Vector{S}
+    # A batch was asked and is waiting for its results.
+    asked::Bool
+end
+
+function init_state(::AbstractRNG, emitter::DeviceCMAEmitter, ::AbstractArchive)
+    searches = [CMAEmitterState(emitter.search) for _ in 1:emitter.n_emitters]
+    return DeviceCMAEmitterState{typeof(emitter),eltype(searches)}(emitter, searches, false)
+end
+
+batch_size(emitter::DeviceCMAEmitter) = emitter.n_emitters * batch_size(emitter.search)
+batch_size(state::DeviceCMAEmitterState) = sum(batch_size, state.searches)
+
+function ask(::AbstractRNG, emitter::DeviceCMAEmitter, ::AbstractArchive)
+    throw(ArgumentError("ask takes the state of a run, which init_state(rng, emitter, archive) builds from a DeviceCMAEmitter"))
+end
 
 """
-    ask(rng, emitter::DeviceCMAEmitter, archive::DeviceCellArchive) -> DeviceBatch
+    ask(rng, state::DeviceCMAEmitterState, archive::DeviceCellArchive) -> DeviceBatch
 
 The candidates of every search, in the order of the searches, as one batch on the device.
 """
-function ask(rng::AbstractRNG, emitter::DeviceCMAEmitter, archive::DeviceCellArchive{T}) where {T}
+function ask(rng::AbstractRNG, state::DeviceCMAEmitterState, archive::DeviceCellArchive{T}) where {T}
     dim = solution_length(archive)
-    first(emitter.searches).es.dim == dim ||
-        throw(ArgumentError("the solutions of the archive have $dim entries but the emitter has dimension $(first(emitter.searches).es.dim)"))
-    searches = emitter.searches
-    starts = start_means(rng, emitter, archive)
+    first(state.searches).es.dim == dim ||
+        throw(ArgumentError("the solutions of the archive have $dim entries but the emitter has dimension $(first(state.searches).es.dim)"))
+    searches = state.searches
+    starts = start_means(rng, state, archive)
     # One seed per search, drawn in order, so the batch does not depend on the threads.
     seeds = [rand(rng, UInt64) for _ in searches]
-    X = Matrix{T}(undef, dim, batch_size(emitter))
+    X = Matrix{T}(undef, dim, batch_size(state))
     λ = batch_size(first(searches))
     Threads.@threads for i in eachindex(searches)
         search_rng = Random.Xoshiro(seeds[i])
@@ -57,15 +82,15 @@ function ask(rng::AbstractRNG, emitter::DeviceCMAEmitter, archive::DeviceCellArc
         es = draw_batch!(search_rng, searches[i])
         X[:, (i-1)*λ+1:i*λ] = es.x
     end
-    emitter.asked = true
+    state.asked = true
     return DeviceBatch(copyto!(similar(archive.genotypes, T, size(X)), X))
 end
 
 # The mean of the new search of every search that starts one, `nothing` for the others. The
 # elites they start from are drawn with one call, in the order of the searches, and copied
 # from the device together.
-function start_means(rng, emitter::DeviceCMAEmitter, archive)
-    searches = emitter.searches
+function start_means(rng, state::DeviceCMAEmitterState, archive)
+    searches = state.searches
     means = Vector{Union{Nothing,Vector{Float64}}}(nothing, length(searches))
     from_elite = [needs_start(s) && !starts_from_x0(s) for s in searches]
     elites = sample_elites(rng, archive, count(from_elite))
@@ -76,33 +101,33 @@ function start_means(rng, emitter::DeviceCMAEmitter, archive)
             es = search.es
             means[i] = clamp.(collect(Float64, elites[e += 1]), es.lower, es.upper)
         elseif needs_start(search)
-            means[i] = search.x0
+            means[i] = search.emitter.x0
         end
     end
     return means
 end
 
-function ask(rng::AbstractRNG, emitter::DeviceCMAEmitter, archive::AbstractArchive)
+function ask(rng::AbstractRNG, state::DeviceCMAEmitterState, archive::AbstractArchive)
     throw(ArgumentError("a DeviceCMAEmitter adds its candidates to a device archive such as a DeviceGridArchive, not a $(nameof(typeof(archive)))"))
 end
 
 """
-    tell!(emitter::DeviceCMAEmitter, xs, evs, results)
+    tell!(state::DeviceCMAEmitterState, xs, evs, results)
 
 Rank the part of the batch of every search and adapt its distribution, the searches in
 parallel. `xs`, `evs` and `results` must be those of the batch that the last `ask`
 returned.
 """
-function tell!(emitter::DeviceCMAEmitter, xs, evs, results)
-    emitter.asked ||
+function tell!(state::DeviceCMAEmitterState, xs, evs, results)
+    state.asked ||
         throw(ArgumentError("tell! needs the results of the batch that the last ask returned, but nothing was asked since the last tell!"))
-    n = batch_size(emitter)
+    n = batch_size(state)
     (length(xs) == n && length(evs) == n && length(results) == n) ||
         throw(ArgumentError("expected $n solutions, evaluations and results but got $(length(xs)), $(length(evs)) and $(length(results))"))
-    emitter.asked = false
+    state.asked = false
     host_evs = host_evaluations(evs)
     host_results = host_add_results(results)
-    searches = emitter.searches
+    searches = state.searches
     λ = batch_size(first(searches))
     Threads.@threads for i in eachindex(searches)
         part = (i-1)*λ+1:i*λ

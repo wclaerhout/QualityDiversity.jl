@@ -62,7 +62,7 @@ operator whose result depends on shared or outside state, such as a cache, need 
 the same seed its children differ from those of `VariationEmitter`.
 
 `vary` is called from several tasks at once, so `op` must be safe to use concurrently. All
-tasks share the one copy of `op` that the emitter holds. An error that `vary` throws in a
+tasks share the one `op` that the emitter holds, and so do all runs of an algorithm. An error that `vary` throws in a
 task is rethrown by `ask` as it is. Code that calls Python through PythonCall must not do
 so from another thread without taking the Python lock (the GIL) first, and only one
 thread runs Python at a time.

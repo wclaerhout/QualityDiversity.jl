@@ -475,17 +475,51 @@ n_parents(::AbstractVariation) = 1
 Supertype of emitters, which propose batches of candidate solutions and may
 learn from how the archive received them.
 
+An emitter in a [`QDAlgorithm`](@ref) holds settings only: a run never changes or copies
+it. [`init`](@ref) builds the state of each run with
+[`init_state`](@ref QualityDiversity.init_state), and the loop calls `ask` and `tell!` on
+that state, which is an `AbstractEmitter` too. An emitter without state is its own state
+and defines nothing more; an emitter with state defines a state type and `init_state`.
+Since nothing is copied, an emitter or a variation may hold a resource outside Julia,
+such as a process or a connection, that every run then shares.
+
 # Required methods
 
 - [`ask(rng, emitter, archive)`](@ref QualityDiversity.ask)
-- [`batch_size(emitter)`](@ref QualityDiversity.batch_size)
+- [`batch_size(emitter)`](@ref QualityDiversity.batch_size), for the settings and the
+  state
 
 # Optional methods
 
+- [`init_state(rng, emitter, archive)`](@ref QualityDiversity.init_state): required for
+  an emitter with state
 - [`tell!(emitter, xs, evs, results)`](@ref QualityDiversity.tell!)
 - [`restarts(emitter)`](@ref QualityDiversity.restarts)
 """
 abstract type AbstractEmitter end
+
+"""
+    init_state(rng::AbstractRNG, emitter::AbstractEmitter, archive::AbstractArchive) -> AbstractEmitter
+
+The state of `emitter` for one run, which the loop passes to
+[`ask`](@ref QualityDiversity.ask) and [`tell!`](@ref QualityDiversity.tell!) in place of
+the emitter. [`init`](@ref) calls it once per emitter, in order, after the initial
+population is in `archive`. It must not change `emitter`: the state starts fresh, so two
+runs of the same algorithm do not share it, and keeps a reference to `emitter` for its
+settings.
+
+Optional for an emitter without state, which is its own state: the default returns
+`emitter`. The default throws for a `mutable struct`, whose fields would carry over from
+one run to the next; such an emitter defines this method. An immutable emitter that
+changes the contents of a field during a run, such as a vector, must define it too.
+"""
+function init_state end
+
+function init_state(rng, emitter::AbstractEmitter, archive)
+    ismutable(emitter) &&
+        throw(ArgumentError("$(nameof(typeof(emitter))) is a mutable struct, so a run that changed it would change the next run too; define QualityDiversity.init_state(rng, emitter::$(nameof(typeof(emitter))), archive) to return a new state for every run, and keep the settings in an immutable struct"))
+    return emitter
+end
 
 """
     ask(rng::AbstractRNG, emitter::AbstractEmitter, archive::AbstractArchive) -> Vector{G}
@@ -557,9 +591,9 @@ algorithm shares one ask → evaluate → add → tell loop; they differ in whic
 archive and emitters they combine.
 
 `emitters` is a `Tuple` so that the loop over emitters is unrolled and
-type-stable. An emitter with state may appear in it once: it keeps the batch it
-asked for until `tell!`, so one instance cannot run twice in a round. Build several
-alike with a comprehension.
+type-stable. The emitters hold settings, and each run builds its own state from them
+(see [`init_state`](@ref QualityDiversity.init_state)), so one emitter may appear several
+times, as several emitters alike.
 
 The algorithm runs through the CommonSolve.jl interface: `init` creates a
 state, `step!` performs one round, `solve!` runs to the budget, and
@@ -568,22 +602,6 @@ state, `step!` performs one round, `solve!` runs to the budget, and
 struct QDAlgorithm{A<:AbstractArchive,E<:Tuple}
     archive::A
     emitters::E
-    function QDAlgorithm{A,E}(archive, emitters) where {A<:AbstractArchive,E<:Tuple}
-        check_distinct_emitters(emitters)
-        return new{A,E}(archive, emitters)
-    end
-end
-
-QDAlgorithm(archive::A, emitters::E) where {A<:AbstractArchive,E<:Tuple} = QDAlgorithm{A,E}(archive, emitters)
-
-# The same object twice would ask twice before it is told; the pool of a
-# `BanditScheduler` is checked the same way.
-function check_distinct_emitters(emitters::Tuple)
-    for (i, e) in enumerate(emitters), j in 1:i-1
-        ismutable(e) && e === emitters[j] &&
-            throw(ArgumentError("emitters[$j] and emitters[$i] are the same $(nameof(typeof(e))); every emitter with state must be a separate instance, e.g. built with a comprehension"))
-    end
-    return nothing
 end
 
 descriptor_bounds(archive::AbstractArchive) = nothing

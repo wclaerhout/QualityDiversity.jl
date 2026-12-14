@@ -69,7 +69,8 @@ const EXPORTS = [:AbstractArchive, :AbstractEmitter, :AbstractQDProblem, :Abstra
 
 const PUBLIC_ONLY = (:AddStatus, :AddResult, :QDState, :QDResult, :Average, :Median, :OutsidePolicy, :DuplicatePolicy,
                      :RejectDuplicates, :KeepDuplicates, :RejectSamePhenotype, :FullFrontPolicy, :RejectNewcomer, :ReplaceCrowded,
-                     :DeviceVariationEmitter, :DeviceCMAEmitter, :AdamAscent, :GradientAscent, :AbstractEvolutionStrategy,
+                     :DeviceVariationEmitter, :DeviceCMAEmitter, :CMAEmitterState, :GradientArborescenceState,
+                     :DeviceCMAEmitterState, :BanditSchedulerState, :AdamAscent, :GradientAscent, :AbstractEvolutionStrategy,
                      :CMAES, :PyribsCMAES, :SepCMAES, :LMMAES, :OpenAIES, :AbstractRanker, :ObjectiveRanker,
                      :ImprovementRanker, :TwoStageImprovementRanker, :TwoStageObjectiveRanker, :DirectionRanker,
                      :RandomDirectionRanker, :TwoStageRandomDirectionRanker, :AcceptedRandomDirectionRanker,
@@ -128,10 +129,9 @@ end
     @test alg isa QDAlgorithm{DummyArchive,Tuple{DummyEmitter,DummyEmitter}}
     @test_throws MethodError QDAlgorithm(DummyArchive(), [DummyEmitter()])
     @test QD.tell!(DummyEmitter(), [], [], []) === nothing
-    # an emitter with state keeps the batch it asked for, so one instance cannot run twice
+    # an emitter holds settings, and every run builds its states, so one may repeat
     cma = CMAEmitter(2; sigma0=0.5)
-    @test_throws "emitters[1] and emitters[3] are the same CMAEmitter; every emitter with state must be a separate instance" QDAlgorithm(DummyArchive(), (cma, DummyEmitter(), cma))
-    @test QDAlgorithm(DummyArchive(), (cma, CMAEmitter(2; sigma0=0.5))) isa QDAlgorithm
+    @test QDAlgorithm(DummyArchive(), (cma, DummyEmitter(), cma)).emitters[1] === cma
     @test QDAlgorithm(DummyArchive(), Tuple(CMAEmitter(2; sigma0=0.5) for _ in 1:3)).emitters isa NTuple{3,CMAEmitter}
 end
 

@@ -97,7 +97,7 @@ a vector of `Float64` converts to.
   default. Use [`ImprovementRanker`](@ref) with a [`ThresholdArchive`](@ref),
   [`ObjectiveRanker`](@ref) for an emitter that only maximizes the fitness, and
   [`TwoStageRandomDirectionRanker`](@ref) for one that explores a direction of descriptor
-  space. The emitter keeps its own copy of the ranker.
+  space.
 - `selection`: how many of the ranked candidates are recombined,
   [`FilterSelection`](@ref) by default or [`MuSelection`](@ref).
 - `restart`: when to start again, [`NoImprovementRestart`](@ref) by default.
@@ -112,8 +112,11 @@ a vector of `Float64` converts to.
 batch; a second `ask` before that is an error. `tell!` ranks the candidates, adapts the
 distribution and decides on a restart; the restart itself happens at the following
 `ask`, which has the random number generator and the archive to choose the new start
-from. The emitter has the properties `iterations`, the number of batches told, and
-`restarts`.
+from.
+
+The emitter holds the settings and never changes. A run builds a [`CMAEmitterState`](@ref)
+with [`init_state`](@ref QualityDiversity.init_state), which holds a new strategy built with
+the same arguments, and the loop asks and tells that state.
 
 # Example
 
@@ -130,12 +133,65 @@ julia> coverage(result.archive) > 0.1
 true
 ```
 """
-mutable struct CMAEmitter{R<:AbstractRanker,S<:SelectionRule,T<:RestartRule,E<:AbstractEvolutionStrategy} <: AbstractEmitter
+struct CMAEmitter{R<:AbstractRanker,S<:SelectionRule,T<:RestartRule,E<:AbstractEvolutionStrategy,F} <: AbstractEmitter
+    # The function that builds the strategy, and its arguments.
+    strategy::F
+    dim::Int
+    sigma0::Float64
+    requested_batch_size::Union{Nothing,Int}
+    lower::Vector{Float64}
+    upper::Vector{Float64}
+    # The batch size of the strategy that `strategy` builds.
+    batch_size::Int
+    ranker::R
+    selection::S
+    restart_rule::T
+    x0::Union{Nothing,Vector{Float64}}
+end
+
+function CMAEmitter(dim::Integer; sigma0::Real, batch_size::Union{Nothing,Integer}=nothing,
+                    strategy=CMAES, ranker::AbstractRanker=TwoStageImprovementRanker(),
+                    selection::SelectionRule=FilterSelection(),
+                    restart::RestartRule=NoImprovementRestart(),
+                    x0::Union{Nothing,AbstractVector{<:Real}}=nothing,
+                    lower=-Inf, upper=Inf)
+    # A strategy built here checks the arguments and gives the batch size and the bounds.
+    es = build_strategy(strategy, dim, sigma0, batch_size, lower, upper)
+    x0 === nothing || (check_start(x0, dim); check_inside(x0, es.lower, es.upper))
+    start = x0 === nothing ? nothing : collect(Float64, x0)
+    return CMAEmitter{typeof(ranker),typeof(selection),typeof(restart),typeof(es),typeof(strategy)}(
+        strategy, Int(dim), Float64(sigma0), batch_size === nothing ? nothing : Int(batch_size),
+        es.lower, es.upper, es.batch_size, ranker, selection, restart, start)
+end
+
+CMAEmitter(x0::AbstractVector{<:Real}; kwargs...) = CMAEmitter(length(x0); x0, kwargs...)
+
+function build_strategy(strategy, dim, sigma0, batch_size, lower, upper)
+    sizing = batch_size === nothing ? (;) : (; batch_size)
+    es = strategy(dim; sigma0, sizing..., lower, upper)
+    es isa AbstractEvolutionStrategy ||
+        throw(ArgumentError("strategy must construct an AbstractEvolutionStrategy, got a $(typeof(es))"))
+    return es
+end
+
+# A new strategy with the arguments of the emitter, of the type of the one built when the
+# emitter was.
+new_strategy(emitter::CMAEmitter{R,S,T,E}) where {R,S,T,E} =
+    build_strategy(emitter.strategy, emitter.dim, emitter.sigma0, emitter.requested_batch_size,
+                   emitter.lower, emitter.upper)::E
+
+"""
+    CMAEmitterState
+
+The state of a [`CMAEmitter`](@ref) during one run, which
+[`init_state`](@ref QualityDiversity.init_state) builds: the evolution strategy, the
+ranker, and the properties `iterations`, the number of batches told, and `restarts`. The
+property `emitter` is the `CMAEmitter` it was built from.
+"""
+mutable struct CMAEmitterState{C<:CMAEmitter,E<:AbstractEvolutionStrategy,R<:AbstractRanker} <: AbstractEmitter
+    const emitter::C
     const es::E
-    const ranker::R
-    const selection::S
-    const restart_rule::T
-    const x0::Union{Nothing,Vector{Float64}}
+    ranker::R
     iterations::Int
     restarts::Int
     # The search has been started: the distribution holds a mean.
@@ -146,35 +202,28 @@ mutable struct CMAEmitter{R<:AbstractRanker,S<:SelectionRule,T<:RestartRule,E<:A
     asked::Bool
 end
 
-function CMAEmitter(dim::Integer; sigma0::Real, batch_size::Union{Nothing,Integer}=nothing,
-                    strategy=CMAES, ranker::AbstractRanker=TwoStageImprovementRanker(),
-                    selection::SelectionRule=FilterSelection(),
-                    restart::RestartRule=NoImprovementRestart(),
-                    x0::Union{Nothing,AbstractVector{<:Real}}=nothing,
-                    lower=-Inf, upper=Inf)
-    sizing = batch_size === nothing ? (;) : (; batch_size)
-    es = strategy(dim; sigma0, sizing..., lower, upper)
-    es isa AbstractEvolutionStrategy ||
-        throw(ArgumentError("strategy must construct an AbstractEvolutionStrategy, got a $(typeof(es))"))
-    x0 === nothing || (check_start(x0, dim); check_inside(x0, es.lower, es.upper))
-    start = x0 === nothing ? nothing : collect(Float64, x0)
-    own_ranker = deepcopy(ranker)
-    return CMAEmitter{typeof(own_ranker),typeof(selection),typeof(restart),typeof(es)}(
-        es, own_ranker, selection, restart, start, 0, 0, false, false, false)
+function CMAEmitterState(emitter::CMAEmitter)
+    es = new_strategy(emitter)
+    return CMAEmitterState{typeof(emitter),typeof(es),typeof(emitter.ranker)}(
+        emitter, es, emitter.ranker, 0, 0, false, false, false)
 end
 
-CMAEmitter(x0::AbstractVector{<:Real}; kwargs...) = CMAEmitter(length(x0); x0, kwargs...)
+init_state(::AbstractRNG, emitter::CMAEmitter, ::AbstractArchive) = CMAEmitterState(emitter)
 
-batch_size(emitter::CMAEmitter) = emitter.es.batch_size
+batch_size(emitter::CMAEmitter) = emitter.batch_size
+batch_size(state::CMAEmitterState) = state.es.batch_size
+
+restarts(state::CMAEmitterState) = state.restarts
+
+function ask(::AbstractRNG, emitter::CMAEmitter, ::AbstractArchive)
+    throw(ArgumentError("ask takes the state of a run, which init_state(rng, emitter, archive) builds from a CMAEmitter"))
+end
 
 # The mean of the next search: `x0` for the first one if the emitter has it, and a
 # random elite of the archive otherwise.
-function start_mean(rng, emitter::CMAEmitter, archive)
-    x0 = emitter.x0
-    if !emitter.started && x0 !== nothing
-        return x0
-    end
-    return elite_start(rng, archive, emitter.es)
+function start_mean(rng, state::CMAEmitterState, archive)
+    starts_from_x0(state) && return state.emitter.x0
+    return elite_start(rng, archive, state.es)
 end
 
 function elite_start(rng, archive, dim)
@@ -196,18 +245,18 @@ function elite_start(rng, archive, es::AbstractEvolutionStrategy)
 end
 
 """
-    ask(rng, emitter::CMAEmitter, archive) -> Vector{G}
+    ask(rng, state::CMAEmitterState, archive) -> Vector{G}
 
 A batch of candidates drawn from the search distribution. The first call, and the
 first after a restart, starts a new search from a random elite of `archive`, moved
 inside the bounds of the strategy if it lies outside them (the first call uses `x0` if
 the emitter has one).
 """
-function ask(rng::AbstractRNG, emitter::CMAEmitter, archive::AbstractArchive{G}) where {G}
-    emitter.asked &&
+function ask(rng::AbstractRNG, state::CMAEmitterState, archive::AbstractArchive{G}) where {G}
+    state.asked &&
         throw(ArgumentError("ask was called again before tell! reported the results of the last batch"))
-    needs_start(emitter) && start_search!(rng, emitter, archive, start_mean(rng, emitter, archive))
-    es = draw_batch!(rng, emitter)
+    needs_start(state) && start_search!(rng, state, archive, start_mean(rng, state, archive))
+    es = draw_batch!(rng, state)
     xs = Vector{G}(undef, es.batch_size)
     for k in 1:es.batch_size
         xs[k] = convert(G, es.x[:, k])
@@ -216,47 +265,47 @@ function ask(rng::AbstractRNG, emitter::CMAEmitter, archive::AbstractArchive{G})
 end
 
 # Whether the next ask starts a new search: the first one, or one after a restart.
-needs_start(emitter::CMAEmitter) = !emitter.started || emitter.restart_pending
+needs_start(state::CMAEmitterState) = !state.started || state.restart_pending
 
-# Whether a new search of `emitter` starts from its `x0` rather than from an elite.
-starts_from_x0(emitter::CMAEmitter) = !emitter.started && emitter.x0 !== nothing
+# Whether a new search starts from the emitter's `x0` rather than from an elite.
+starts_from_x0(state::CMAEmitterState) = !state.started && state.emitter.x0 !== nothing
 
-function start_search!(rng, emitter::CMAEmitter, archive, mean)
-    reset!(emitter.es, mean)
-    reset_ranker!(rng, emitter.ranker, archive)
-    emitter.started = true
-    emitter.restart_pending = false
+function start_search!(rng, state::CMAEmitterState, archive, mean)
+    reset!(state.es, mean)
+    state.ranker = reset_ranker(rng, state.ranker, archive)
+    state.started = true
+    state.restart_pending = false
     return nothing
 end
 
 # Draws a batch into the strategy and returns it; the batch is in `es.x`.
-function draw_batch!(rng, emitter::CMAEmitter)
-    sample!(rng, emitter.es)
-    emitter.asked = true
-    return emitter.es
+function draw_batch!(rng, state::CMAEmitterState)
+    sample!(rng, state.es)
+    state.asked = true
+    return state.es
 end
 
 """
-    tell!(emitter::CMAEmitter, xs, evs, results)
+    tell!(state::CMAEmitterState, xs, evs, results)
 
 Rank the batch that the last `ask` returned, adapt the search distribution to it, and
 schedule a restart if the restart rule or CMA-ES asks for one. `xs`, `evs` and
 `results` must be those of that batch, in the order of `ask`.
 """
-function tell!(emitter::CMAEmitter, xs, evs, results)
-    emitter.asked ||
+function tell!(state::CMAEmitterState, xs, evs, results)
+    state.asked ||
         throw(ArgumentError("tell! needs the results of the batch that the last ask returned, but nothing was asked since the last tell!"))
-    es = emitter.es
+    es = state.es
     (length(xs) == es.batch_size && length(evs) == es.batch_size && length(results) == es.batch_size) ||
         throw(ArgumentError("expected $(es.batch_size) solutions, evaluations and results but got $(length(xs)), $(length(evs)) and $(length(results))"))
-    emitter.asked = false
-    emitter.iterations += 1
+    state.asked = false
+    state.iterations += 1
     added = count(r -> r.status != Rejected, results)
-    order, keys = rank(emitter.ranker, evs, results)
-    update!(es, order, parent_count(emitter.selection, added, es.batch_size))
-    if should_stop(es, keys) || restart_due(emitter.restart_rule, emitter.iterations, added)
-        emitter.restart_pending = true
-        emitter.restarts += 1
+    order, keys = rank(state.ranker, evs, results)
+    update!(es, order, parent_count(state.emitter.selection, added, es.batch_size))
+    if should_stop(es, keys) || restart_due(state.emitter.restart_rule, state.iterations, added)
+        state.restart_pending = true
+        state.restarts += 1
     end
     return nothing
 end

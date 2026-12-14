@@ -29,4 +29,5 @@ QualityDiversity.AddResultBatch
 ```@docs
 QualityDiversity.DeviceVariationEmitter
 QualityDiversity.DeviceCMAEmitter
+QualityDiversity.DeviceCMAEmitterState
 ```

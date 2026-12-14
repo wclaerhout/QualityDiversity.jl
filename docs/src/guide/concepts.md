@@ -73,15 +73,17 @@ example to evaluate a whole batch at once, subtypes [`AbstractQDProblem`](@ref).
 
 ## A run
 
-An algorithm is an archive and a tuple of emitters. One round of a run is the same for
-every algorithm:
+An algorithm is an archive and a tuple of emitters. A run gives every emitter a state
+of its own, and one round of a run is the same for every algorithm:
 
 ```julia
-for emitter in emitters
-    xs  = ask(rng, emitter, archive)         # a batch of candidates
+states = map(e -> init_state(rng, e, archive), emitters)   # once, at the start of a run
+
+for state in states
+    xs  = ask(rng, state, archive)           # a batch of candidates
     evs = evaluate_batch(rng, problem, xs)   # their fitness and descriptors
     rs  = add_batch!(archive, xs, evs)       # what the archive did with each
-    tell!(emitter, xs, evs, rs)              # the emitter learns from it
+    tell!(state, xs, evs, rs)                # the emitter learns from it
 end
 ```
 
@@ -104,8 +106,9 @@ end
 state.n_evals, coverage(state.archive)
 ```
 
-`init` copies the archive and emitters of `alg`, so the same algorithm can be solved
-several times. The `budget` counts evaluations; a run stops at the end of the round
+`init` copies the archive of `alg` and builds a fresh state for every emitter, so the
+same algorithm can be solved several times; the emitters and variations themselves are
+shared, not copied. The `budget` counts evaluations; a run stops at the end of the round
 that reaches it. `callback(state)` is called after initialization and after every
 round.
 

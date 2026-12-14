@@ -117,6 +117,7 @@ export qd_score, coverage, max_fitness, mean_fitness, cqd_score, hypervolume, gl
 @compat public Testing
 @compat public reset!, sample!, update!, should_stop
 @compat public CMAVariant, TextbookCMA, PyribsCMA
-@compat public ask, tell!, ask_gradients, tell_gradients!, batch_size, restarts, active, rank_key, reset_ranker!
+@compat public init_state, ask, tell!, ask_gradients, tell_gradients!, batch_size, restarts, active, rank_key, reset_ranker
+@compat public CMAEmitterState, GradientArborescenceState, DeviceCMAEmitterState, BanditSchedulerState
 
 end

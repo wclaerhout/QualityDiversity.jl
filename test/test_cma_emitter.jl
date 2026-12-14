@@ -69,14 +69,20 @@ end
     @test_throws "iterations must be at least 1, got 0" QD.PeriodicRestart(0)
 end
 
+# The state of a run of `emitter`, which the loop asks and tells.
+run_state(emitter, archive=GridArchive((2, 2), ((0, 1), (0, 1)))) = QD.init_state(Xoshiro(0), emitter, archive)
+
 @testset "CMAEmitter construction" begin
     e = CMAEmitter(10; sigma0=0.5)
     @test e isa CMAEmitter{QD.TwoStageImprovementRanker,QD.FilterSelection,QD.NoImprovementRestart}
-    @test QD.batch_size(e) == 4 + floor(Int, 3 * log(10)) && e.iterations == 0 && e.restarts == 0
+    @test !ismutable(e)
+    s = run_state(e)
+    @test s isa QD.CMAEmitterState && s.emitter === e && s.es isa QD.CMAES
+    @test QD.batch_size(e) == QD.batch_size(s) == 4 + floor(Int, 3 * log(10)) && s.iterations == 0 && s.restarts == 0
     @test QD.batch_size(CMAEmitter(10; sigma0=1, batch_size=20)) == 20
     f = CMAEmitter([1.0, 2.0, 3.0]; sigma0=1, ranker=QD.ImprovementRanker(), selection=QD.MuSelection(),
                    restart=QD.PeriodicRestart(5))
-    @test f isa CMAEmitter{QD.ImprovementRanker,QD.MuSelection,QD.PeriodicRestart} && f.es.dim == 3 && f.x0 == [1.0, 2.0, 3.0]
+    @test f isa CMAEmitter{QD.ImprovementRanker,QD.MuSelection,QD.PeriodicRestart} && run_state(f).es.dim == 3 && f.x0 == [1.0, 2.0, 3.0]
     @test CMAEmitter(Float32[1, 2]; sigma0=1).x0 isa Vector{Float64}
 
     @test_throws UndefKeywordError CMAEmitter(3)
@@ -101,11 +107,13 @@ end
 
 @testset "CMAEmitter ask and tell!" begin
     archive = elite_archive()
-    emitter = CMAEmitter(3; sigma0=0.5)
+    settings = CMAEmitter(3; sigma0=0.5)
+    emitter = run_state(settings, archive)
     xs = QD.ask(Xoshiro(1), emitter, archive)
     @test xs isa Vector{Vector{Float64}} && length(xs) == QD.batch_size(emitter)
-    @test QD.ask(Xoshiro(1), CMAEmitter(3; sigma0=0.5), archive) == xs          # reproducible from the rng
-    @test QD.ask(Xoshiro(2), CMAEmitter(3; sigma0=0.5), archive) != xs
+    @test QD.ask(Xoshiro(1), run_state(settings, archive), archive) == xs     # reproducible from the rng
+    @test QD.ask(Xoshiro(2), run_state(settings, archive), archive) != xs
+    @test_throws "ask takes the state of a run, which init_state(rng, emitter, archive) builds from a CMAEmitter" QD.ask(Xoshiro(1), settings, archive)
 
     @test_throws "ask was called again before tell! reported the results of the last batch" QD.ask(Xoshiro(1), emitter, archive)
 
@@ -117,28 +125,28 @@ end
     @test_throws "tell! needs the results of the batch that the last ask returned" QD.tell!(emitter, xs, evs, results)
     @test length(QD.ask(Xoshiro(1), emitter, archive)) == QD.batch_size(emitter)    # ask is allowed again after tell!
 
-    fresh = CMAEmitter(3; sigma0=0.5)
+    fresh = run_state(settings, archive)
     @test_throws "tell! needs the results of the batch that the last ask returned" QD.tell!(fresh, xs, evs, results)
     QD.ask(Xoshiro(1), fresh, archive)
     @test_throws "expected $(QD.batch_size(fresh)) solutions, evaluations and results but got 1, 1 and 1" QD.tell!(fresh, xs[1:1], evs[1:1], results[1:1])
 
     # genotypes of other types
-    f32 = QD.ask(Xoshiro(1), CMAEmitter(3; sigma0=0.5), elite_archive(G=Vector{Float32}))
+    f32 = QD.ask(Xoshiro(1), run_state(settings), elite_archive(G=Vector{Float32}))
     @test f32 isa Vector{Vector{Float32}}
-    sv = QD.ask(Xoshiro(1), CMAEmitter(3; sigma0=0.5), elite_archive(G=SVector{3,Float64}))
+    sv = QD.ask(Xoshiro(1), run_state(settings), elite_archive(G=SVector{3,Float64}))
     @test sv isa Vector{SVector{3,Float64}}
 
-    @test_throws "cannot sample elites from an empty archive" QD.ask(Xoshiro(1), CMAEmitter(3; sigma0=1), GridArchive((2,), ((0, 1),)))
-    @test_throws "the solutions of the archive have 3 entries but the emitter has dimension 2" QD.ask(Xoshiro(1), CMAEmitter(2; sigma0=1), archive)
+    @test_throws "cannot sample elites from an empty archive" QD.ask(Xoshiro(1), run_state(CMAEmitter(3; sigma0=1)), GridArchive((2,), ((0, 1),)))
+    @test_throws "the solutions of the archive have 3 entries but the emitter has dimension 2" QD.ask(Xoshiro(1), run_state(CMAEmitter(2; sigma0=1)), archive)
 end
 
 @testset "CMAEmitter starts from x0 or from an elite" begin
     archive = elite_archive()
     # the first batch is centered on x0, and every later start on an elite
-    e = CMAEmitter([10.0, 10.0, 10.0]; sigma0=0.1, batch_size=400)
+    e = run_state(CMAEmitter([10.0, 10.0, 10.0]; sigma0=0.1, batch_size=400))
     xs = QD.ask(Xoshiro(1), e, archive)
     @test all(abs.(sum(xs) ./ 400 .- 10) .< 0.05)
-    e = CMAEmitter(3; sigma0=0.1, batch_size=400)
+    e = run_state(CMAEmitter(3; sigma0=0.1, batch_size=400))
     xs = QD.ask(Xoshiro(1), e, archive)
     center = sum(xs) ./ 400
     @test any(i -> all(abs.(center .- i) .< 0.05), 1:3)       # one of the elites [1,1,1], [2,2,2], [3,3,3]
@@ -152,7 +160,7 @@ end
     ask_tell!(e, results; rng=Xoshiro(1)) = (xs = QD.ask(rng, e, archive); QD.tell!(e, xs, evs(length(xs)), results(length(xs))); xs)
 
     # no improvement: restart after a batch that the archive rejected
-    e = CMAEmitter(n; sigma0=0.5, x0=[9.0, 9.0, 9.0], batch_size=8)
+    e = run_state(CMAEmitter(n; sigma0=0.5, x0=[9.0, 9.0, 9.0], batch_size=8))
     ask_tell!(e, all_rejected)
     @test e.restarts == 1 && e.restart_pending && e.iterations == 1
     @test e.es.mean == [9.0, 9.0, 9.0]                       # a filter selection with no parent does not move
@@ -162,28 +170,28 @@ end
 
     # an accepted candidate keeps the search going
     one_added(k) = [result(i == 1 ? QD.Improved : QD.Rejected, i == 1 ? 3 : -i) for i in 1:k]
-    e = CMAEmitter(n; sigma0=0.5, x0=[9.0, 9.0, 9.0], batch_size=8)
+    e = run_state(CMAEmitter(n; sigma0=0.5, x0=[9.0, 9.0, 9.0], batch_size=8))
     xs = ask_tell!(e, one_added)
     @test e.restarts == 0 && !e.restart_pending
     @test e.es.mean ≈ xs[1]                                  # one parent: the mean moves to it
 
     # only convergence restarts with the convergence rule, so a rejected batch does not
-    e = CMAEmitter(n; sigma0=0.5, x0=[9.0, 9.0, 9.0], batch_size=8, restart=QD.ConvergenceRestart(),
-                   selection=QD.MuSelection())
+    e = run_state(CMAEmitter(n; sigma0=0.5, x0=[9.0, 9.0, 9.0], batch_size=8, restart=QD.ConvergenceRestart(),
+                   selection=QD.MuSelection()))
     ask_tell!(e, all_rejected)
     @test e.restarts == 0 && e.es.mean != [9.0, 9.0, 9.0]    # a mu selection moves anyway
 
     # periodic restarts
-    e = CMAEmitter(n; sigma0=0.5, x0=[9.0, 9.0, 9.0], batch_size=8, restart=QD.PeriodicRestart(2),
-                   selection=QD.MuSelection())
+    e = run_state(CMAEmitter(n; sigma0=0.5, x0=[9.0, 9.0, 9.0], batch_size=8, restart=QD.PeriodicRestart(2),
+                   selection=QD.MuSelection()))
     for i in 1:6
         ask_tell!(e, one_added; rng=Xoshiro(i))
     end
     @test e.restarts == 3 && e.iterations == 6
 
     # CMA-ES convergence restarts: a flat batch (all values equal) stops the search
-    e = CMAEmitter(n; sigma0=0.5, x0=[9.0, 9.0, 9.0], batch_size=8, restart=QD.ConvergenceRestart(),
-                   ranker=QD.ObjectiveRanker(), selection=QD.MuSelection())
+    e = run_state(CMAEmitter(n; sigma0=0.5, x0=[9.0, 9.0, 9.0], batch_size=8, restart=QD.ConvergenceRestart(),
+                   ranker=QD.ObjectiveRanker(), selection=QD.MuSelection()))
     xs = QD.ask(Xoshiro(1), e, archive)
     QD.tell!(e, xs, [fit(1.0) for _ in xs], all_rejected(8))
     @test e.restarts == 1
@@ -201,7 +209,7 @@ end
 
     # A mean on the boundary of the box puts a draw inside with probability 2^-12 in 12
     # dimensions; after the tries the draws move inside instead of failing.
-    corner = CMAEmitter(zeros(12); sigma0=0.3, lower=0, upper=1)
+    corner = run_state(CMAEmitter(zeros(12); sigma0=0.3, lower=0, upper=1))
     xs = QD.ask(Xoshiro(1), corner, GridArchive((2, 2), ((0, 1), (0, 1))))
     @test length(xs) == QD.batch_size(corner)
     @test all(x -> all(0 .<= x .<= 1), xs)
@@ -210,12 +218,12 @@ end
     # search from the nearest point inside, not from outside where every draw would be clipped
     outside = GridArchive((2, 2), ((0, 1), (0, 1)))
     QD.add!(outside, [6.0, -3.0, 0.5, 2.0], Evaluation(1.0, SVector(0.5, 0.5)))
-    bounded = CMAEmitter(4; sigma0=0.1, lower=0.0, upper=1.0)
+    bounded = run_state(CMAEmitter(4; sigma0=0.1, lower=0.0, upper=1.0))
     xs = QD.ask(Xoshiro(1), bounded, outside)
     @test bounded.es.mean == [1.0, 0.0, 0.5, 1.0]
     @test all(x -> all(0 .<= x .<= 1), xs)
     @test maximum(x -> maximum(abs, x .- [1.0, 0.0, 0.5, 1.0]), xs) < 0.5
-    device = QD.DeviceCMAEmitter(4; n_emitters=2, sigma0=0.1, lower=0.0, upper=1.0)
+    device = run_state(QD.DeviceCMAEmitter(4; n_emitters=2, sigma0=0.1, lower=0.0, upper=1.0))
     @test QD.start_means(Xoshiro(1), device, outside) == [[1.0, 0.0, 0.5, 1.0], [1.0, 0.0, 0.5, 1.0]]
 end
 
@@ -233,8 +241,7 @@ end
     alg = CMAME(prob; dims=(8, 8), sigma0=0.5)
     @test alg isa QDAlgorithm && alg.archive isa GridArchive && length(alg.emitters) == 5
     @test all(e -> e isa CMAEmitter{QD.TwoStageImprovementRanker,QD.FilterSelection,QD.NoImprovementRestart}, alg.emitters)
-    @test all(e -> e.es.dim == 10 && e.es.sigma0 == 0.5, alg.emitters)
-    @test alg.emitters[1] !== alg.emitters[2]
+    @test all(e -> e.dim == 10 && e.sigma0 == 0.5, alg.emitters)
     @test length(CMAME(prob; dims=(8, 8), sigma0=0.5, n_emitters=2, batch_size=11).emitters) == 2
     @test QD.batch_size(CMAME(prob; dims=(8, 8), sigma0=0.5, batch_size=11).emitters[1]) == 11
     @test CMAME(prob; dims=(8, 8), sigma0=0.5, selection=QD.MuSelection()).emitters[1] isa CMAEmitter{<:Any,QD.MuSelection}
@@ -283,10 +290,20 @@ end
     a = solve(prob, CMAME(prob; dims, sigma0=0.5); budget=3_000, rng=Xoshiro(7))
     b = solve(prob, CMAME(prob; dims, sigma0=0.5); budget=3_000, rng=Xoshiro(7))
     @test a.history == b.history && collect(QD.elites(a.archive)) == collect(QD.elites(b.archive))
-    # the algorithm is not modified by a run
+    # the algorithm is not modified by a run, and a run gets new states
     alg = CMAME(prob; dims, sigma0=0.5)
-    solve(prob, alg; budget=2_000, rng=Xoshiro(1))
-    @test length(alg.archive) == 0 && all(e -> e.iterations == 0 && !e.started, alg.emitters)
+    state = init(prob, alg; budget=2_000, rng=Xoshiro(1))
+    solve!(state)
+    @test length(alg.archive) == 0 && all(e -> e isa CMAEmitter, alg.emitters)
+    @test all(s -> s isa QD.CMAEmitterState && s.iterations > 0, state.emitters)
+    @test all(i -> state.emitters[i].emitter === alg.emitters[i], 1:5)
+    @test solve(prob, alg; budget=2_000, rng=Xoshiro(1)).history == state.history
+    # one emitter may appear several times: every appearance gets its own state
+    one = CMAEmitter(10; sigma0=0.5)
+    twice = init(prob, QDAlgorithm(GridArchive(prob; dims), (one, one)); budget=500, rng=Xoshiro(1))
+    step!(twice)
+    @test twice.emitters[1] !== twice.emitters[2] && twice.emitters[1].es !== twice.emitters[2].es
+    @test twice.emitters[1].iterations == twice.emitters[2].iterations == 1
 
     # CMA-MAE reports the result archive, whose elites are the best of each cell
     mae = CMAMAE(prob; dims, sigma0=0.5, threshold_min=0.0, learning_rate=0.1)
@@ -299,16 +316,17 @@ end
     ranker = QD.RandomDirectionRanker()
     @test isempty(ranker.direction)
     @test_throws "the direction of the ranker is not set" QD.rank_key(ranker, fit(1.0), result(QD.NewCell, 1))
-    QD.reset_ranker!(Xoshiro(1), ranker, archive)
-    @test length(ranker.direction) == 2
+    unset = ranker
+    ranker = QD.reset_ranker(Xoshiro(1), unset, archive)
+    @test ranker isa QD.RandomDirectionRanker && length(ranker.direction) == 2
+    @test isempty(unset.direction)                           # the ranker it was given is not changed
     # reproducible from the generator, and a new draw after each reset
-    other = QD.RandomDirectionRanker()
-    QD.reset_ranker!(Xoshiro(1), other, archive)
+    other = QD.reset_ranker(Xoshiro(1), QD.RandomDirectionRanker(), archive)
     @test other.direction == ranker.direction
-    QD.reset_ranker!(Xoshiro(2), other, archive)
-    @test other.direction != ranker.direction
+    @test QD.reset_ranker(Xoshiro(2), other, archive).direction != ranker.direction
+    @test other.direction == ranker.direction
     # a standard normal vector scaled by the extent of the archive
-    scaled = [QD.reset_ranker!(Xoshiro(i), other, archive) === nothing ? copy(other.direction) : nothing for i in 1:4000]
+    scaled = [QD.reset_ranker(Xoshiro(i), other, archive).direction for i in 1:4000]
     @test sqrt(sum(d[1]^2 for d in scaled) / 4000) ≈ 2 rtol = 0.1
     @test sqrt(sum(d[2]^2 for d in scaled) / 4000) ≈ 20 rtol = 0.1
 
@@ -335,20 +353,20 @@ end
     # the archive wrappers report their bounds, and others fail with a message
     @test QD.descriptor_bounds(archive) == ((0.0, 2.0), (-10.0, 10.0))
     @test QD.descriptor_bounds(ThresholdArchive(archive; learning_rate=0.1, threshold_min=0.0)) == ((0.0, 2.0), (-10.0, 10.0))
-    @test_throws "UnstructuredArchive does not report the bounds of its descriptor space" QD.reset_ranker!(Xoshiro(1), ranker, UnstructuredArchive{Vector{Float64}}(2; capacity=10, novelty_threshold=0.1))
-    # rankers without state ignore the reset
-    @test QD.reset_ranker!(Xoshiro(1), QD.ObjectiveRanker(), archive) === nothing
+    @test_throws "UnstructuredArchive does not report the bounds of its descriptor space" QD.reset_ranker(Xoshiro(1), ranker, UnstructuredArchive{Vector{Float64}}(2; capacity=10, novelty_threshold=0.1))
+    # rankers that do not change return themselves
+    @test QD.reset_ranker(Xoshiro(1), QD.ObjectiveRanker(), archive) === QD.ObjectiveRanker()
 end
 
-@testset "CMAEmitter keeps its own ranker and redraws the direction" begin
+@testset "CMAEmitter redraws the direction of its ranker" begin
     archive = elite_archive()
     ranker = QD.TwoStageRandomDirectionRanker()
-    a = CMAEmitter(3; sigma0=0.5, ranker)
-    b = CMAEmitter(3; sigma0=0.5, ranker)
-    @test a.ranker !== ranker && a.ranker !== b.ranker && isempty(ranker.direction)
-    @test a isa CMAEmitter{QD.TwoStageRandomDirectionRanker}
+    settings = CMAEmitter(3; sigma0=0.5, ranker)
+    @test settings isa CMAEmitter{QD.TwoStageRandomDirectionRanker}
+    a = run_state(settings, archive)
+    b = run_state(settings, archive)
     xs = QD.ask(Xoshiro(1), a, archive)
-    @test length(a.ranker.direction) == 2 && isempty(b.ranker.direction)
+    @test length(a.ranker.direction) == 2 && isempty(b.ranker.direction) && isempty(ranker.direction)
     first_direction = copy(a.ranker.direction)
     evs = [Evaluation(0.0, SVector(i / 10, 0.0)) for i in 1:QD.batch_size(a)]
     results = [result(QD.Rejected, 0) for _ in evs]
@@ -356,9 +374,7 @@ end
     @test a.restart_pending
     QD.ask(Xoshiro(2), a, archive)
     @test a.ranker.direction != first_direction              # a restart draws a new direction
-    # the algorithm constructors give every emitter its own ranker
-    alg = CMAME(Sphere(4); dims=(4, 4), sigma0=1.0, n_emitters=3, ranker=QD.RandomDirectionRanker())
-    @test length(unique(objectid(e.ranker) for e in alg.emitters)) == 3
+    @test isempty(settings.ranker.direction)
 end
 
 @testset "CMAEmitter with each evolution strategy" begin
@@ -368,7 +384,7 @@ end
         dim = 12
         grid = GridArchive{Vector{Float64}}((4, 4), ((-4, 4), (-4, 4)))
         QD.add!(grid, fill(1.0, dim), Evaluation(-1.0, SVector(0.0, 0.0)))
-        e = CMAEmitter(dim; sigma0=0.5, strategy, batch_size=6)
+        e = run_state(CMAEmitter(dim; sigma0=0.5, strategy, batch_size=6))
         @test e.es isa QD.AbstractEvolutionStrategy && QD.batch_size(e) == 6
         xs = QD.ask(Xoshiro(1), e, grid)
         @test length(xs) == 6 && all(x -> length(x) == dim, xs)
@@ -376,7 +392,7 @@ end
         results = QD.add_batch!(grid, xs, evs)
         @test QD.tell!(e, xs, evs, results) === nothing
     end
-    @test CMAEmitter(10; sigma0=1, strategy=QD.OpenAIES).es.batch_size == 2 * cld(4 + floor(Int, 3 * log(10)), 2)
+    @test QD.batch_size(CMAEmitter(10; sigma0=1, strategy=QD.OpenAIES)) == 2 * cld(4 + floor(Int, 3 * log(10)), 2)
     @test_throws "strategy must construct an AbstractEvolutionStrategy, got a Int64" CMAEmitter(3; sigma0=1, strategy=(dim; kwargs...) -> 1)
     @test CMAME(Sphere(10); dims=(4, 4), sigma0=1.0, strategy=QD.SepCMAES).emitters[1] isa CMAEmitter{<:Any,<:Any,<:Any,QD.SepCMAES}
 end
@@ -415,12 +431,12 @@ QD.should_stop(es::ScriptedCandidates, keys) = false
     end
     status_code = Dict(QD.Rejected => 0, QD.Improved => 1, QD.NewCell => 2)
     a = GridArchive((6, 6), ((-2, 2), (-2, 2)))
-    emitter = CMAEmitter(4; sigma0=1.0, batch_size=8, x0=zeros(4), strategy=(dim; kwargs...) -> ScriptedCandidates(),
-                         ranker=rankers[c.ranker], selection, restart)
+    emitter = run_state(CMAEmitter(4; sigma0=1.0, batch_size=8, x0=zeros(4), strategy=(dim; kwargs...) -> ScriptedCandidates(),
+                                   ranker=rankers[c.ranker], selection, restart))
     for r in eachindex(cma_emitter_samples)
         xs = QD.ask(Xoshiro(r), emitter, a)
         emitter.ranker isa QD.DirectionRanker &&
-            (emitter.ranker.direction .= cma_emitter_directions[QD.restarts(emitter)+1])
+            (emitter.ranker = typeof(emitter.ranker)(cma_emitter_directions[QD.restarts(emitter)+1]))
         evs = evaluate.(xs)
         rs = QD.add_batch!(a, xs, evs)
         keys = [QD.rank_key(emitter.ranker, ev, res) for (ev, res) in zip(evs, rs)]

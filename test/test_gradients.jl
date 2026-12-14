@@ -200,10 +200,10 @@ end
         (("adam", QD.AdamAscent(; learning_rate=0.05), mega_adam_thetas, mega_adam_branches, mega_adam_orders, mega_adam_parents),
          ("ascent", QD.GradientAscent(0.5), mega_ascent_thetas, mega_ascent_branches, mega_ascent_orders, mega_ascent_parents))
         @testset "$name" begin
-            emitter = GradientArborescenceEmitter(mega_x0; n_descriptors=2, sigma0=1.0, optimizer,
-                                                  strategy=(dim; kwargs...) -> ScriptedStrategy(mega_coefficients),
-                                                  restart=QD.ConvergenceRestart())
             archive = GridArchive((10, 10), ((-2, 2), (-2, 2)); outside=ClampOutside())
+            emitter = run_state(GradientArborescenceEmitter(mega_x0; n_descriptors=2, sigma0=1.0, optimizer,
+                                                            strategy=(dim; kwargs...) -> ScriptedStrategy(mega_coefficients),
+                                                            restart=QD.ConvergenceRestart()), archive)
             for r in eachindex(thetas)
                 xs = mega_round!(emitter, archive, mega_problem)
                 @test reduce(hcat, xs) ≈ branches[r] rtol = 1e-12
@@ -222,12 +222,17 @@ end
     @test_throws "strategy must construct an AbstractEvolutionStrategy" GradientArborescenceEmitter(3; n_descriptors=2, sigma0=1, strategy=(d; kw...) -> 1)
 
     prob = smooth_problem(4)
-    emitter = GradientArborescenceEmitter(4; n_descriptors=2, sigma0=0.5)
-    @test QD.batch_size(emitter) == 4 + floor(Int, 3 * log(3))
-    @test QD.restarts(emitter) == 0
-    @test QD.uses_gradients(emitter) && !QD.uses_gradients(CMAEmitter(4; sigma0=1.0))
+    settings = GradientArborescenceEmitter(4; n_descriptors=2, sigma0=0.5)
+    @test !ismutable(settings)
+    @test QD.batch_size(settings) == 4 + floor(Int, 3 * log(3))
+    @test QD.uses_gradients(settings) && !QD.uses_gradients(CMAEmitter(4; sigma0=1.0))
     archive = GridArchive(prob; dims=(5, 5))
     QD.add!(archive, fill(0.3, 4), QD.evaluate(prob, fill(0.3, 4)))
+    emitter = run_state(settings, archive)
+    @test emitter isa QD.GradientArborescenceState && emitter.emitter === settings
+    @test QD.batch_size(emitter) == QD.batch_size(settings) && QD.restarts(emitter) == 0
+    @test QD.uses_gradients(emitter)
+    @test_throws "ask takes the state of a run, which init_state(rng, emitter, archive) builds from a GradientArborescenceEmitter" QD.ask(Xoshiro(1), settings, archive)
 
     @test_throws "asks for its candidates after ask_gradients and tell_gradients!" QD.ask(Xoshiro(1), emitter, archive)
     @test_throws "but none was asked for" QD.tell_gradients!(emitter, [zeros(4)], [], [zeros(3, 4)], [])
@@ -251,7 +256,7 @@ end
     @test emitter.ascent.theta == fill(0.3, 4)    # no parent, no step
 
     # Without normalization the gradients are kept as they are.
-    raw = GradientArborescenceEmitter(4; n_descriptors=2, sigma0=0.5, normalize=false, x0=fill(0.1, 4))
+    raw = run_state(GradientArborescenceEmitter(4; n_descriptors=2, sigma0=0.5, normalize=false, x0=fill(0.1, 4)), archive)
     point = QD.ask_gradients(Xoshiro(1), raw, archive)
     @test point == [fill(0.1, 4)]
     _, jacobians = QD.evaluate_gradient_batch(prob, point)
@@ -266,7 +271,7 @@ end
     test_emitter(GradientArborescenceEmitter(4; n_descriptors=2, sigma0=0.5), GradientArchive(ThresholdArchive(GridArchive(prob; dims=(5, 5)))) |>
                  (a -> (QD.add!(a, fill(0.3, 4), QD.evaluate_gradient(prob, fill(0.3, 4))...); a)), prob)
 
-    @test_throws "pool[2] is a GradientArborescenceEmitter, which needs gradients before it asks" BanditScheduler((CMAEmitter(4; sigma0=1.0), emitter); n_active=1)
+    @test_throws "pool[2] is a GradientArborescenceEmitter, which needs gradients before it asks" BanditScheduler((CMAEmitter(4; sigma0=1.0), settings); n_active=1)
 end
 
 @testset "CMAMEGA, CMAMAEGA and OMGMEGA" begin
