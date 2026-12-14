@@ -342,10 +342,16 @@ end
             normalize=true, bounds=nothing, genotype=default_genotype(prob), fitness=Float64,
             outside=ClampOutside(), phenotype=Nothing) -> QDAlgorithm
 
-CMA-MEGA (Fontaine and Nikolaidis, 2021, "Differentiable Quality Diversity"): a
-[`GridArchive`](@ref) with `dims` cells along each descriptor dimension, as for
-[`MAPElites`](@ref), and `n_emitters` [`GradientArborescenceEmitter`](@ref)s, which step
-along the gradients of the fitness and the descriptor. The problem must provide them; see
+CMA-MEGA (Fontaine and Nikolaidis, 2021, "Differentiable Quality Diversity"), for problems
+whose fitness `f` and descriptor `m` are differentiable. Each emitter keeps one point `θ`.
+A child is `θ` plus a weighted sum of its gradients, `c₀∇f + Σⱼ cⱼ∇mⱼ`, where `mⱼ` is
+component `j` of the descriptor, as in [`OMGMEGA`](@ref). Here the weights `c` come from
+CMA-ES, which learns which weights improve the archive, and `θ` moves along the best of
+them.
+
+The algorithm is a [`GridArchive`](@ref) with `dims` cells along each descriptor
+dimension, as for [`MAPElites`](@ref), and `n_emitters`
+[`GradientArborescenceEmitter`](@ref)s. The problem must provide the gradients; see
 [`evaluate_gradient`](@ref QualityDiversity.evaluate_gradient). The ranking, selection
 and restart rules and the optimizer are those of CMA-MEGA (Adam) in the paper, which runs
 one emitter of 36 candidates. The default batch size is that of CMA-ES over the `N + 1`
@@ -425,12 +431,13 @@ end
             genotype=default_genotype(prob), fitness=Float64, outside=ClampOutside(),
             phenotype=Nothing) -> QDAlgorithm
 
-OMG-MEGA (Fontaine and Nikolaidis, 2021, "Differentiable Quality Diversity") is MAP-Elites
-with a gradient step in place of a random mutation. A child is its parent plus a random
-weighted sum of the gradients of the fitness and of each descriptor component. The weight
-of the fitness gradient is never negative, so the step does not lower the fitness to first
-order, while the weights of the descriptor gradients move the child in a random direction
-in descriptor space. `sigma0` is the standard deviation of these weights.
+OMG-MEGA (Fontaine and Nikolaidis, 2021, "Differentiable Quality Diversity"), for problems
+whose fitness `f` and descriptor `m` are differentiable: MAP-Elites with a gradient step in
+place of a random mutation. A child is a random elite plus a weighted sum of its
+gradients, `c₀∇f + Σⱼ cⱼ∇mⱼ`, where `mⱼ` is component `j` of the descriptor. The weights
+`c` are random, with standard deviation `sigma0`. `c₀` is never negative, so the step does
+not lower the fitness to first order, while the other weights move the child in a random
+direction in descriptor space.
 
 `OMGMEGA` builds a [`GradientArchive`](@ref) around a [`GridArchive`](@ref) with `dims`
 cells along each descriptor dimension, and a [`GradientOperatorEmitter`](@ref). Every
