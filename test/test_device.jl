@@ -188,7 +188,7 @@ end
     @test_throws "the kernels of the device archives need KernelAbstractions.jl" QD.device_add_batch!(nothing, nothing, nothing, nothing)
     @test_throws "the kernels of the device archives need KernelAbstractions.jl" QD.device_evaluate!(nothing, nothing, nothing, nothing)
     @test_throws "the kernels of the device archives need KernelAbstractions.jl" QD.device_vary!(nothing, nothing, nothing, nothing)
-    @test_throws "a BanditScheduler collects the batches of its emitters in a Vector and cannot run on a DeviceCellArchive" QD.ask(Xoshiro(1), BanditScheduler((VariationEmitter(GaussianMutation(0.1); batch_size=2),); n_active=1), dev)
+    @test_throws "a BanditScheduler collects the batches of its emitters in a Vector and cannot run on a DeviceCellArchive" QD.ask(Xoshiro(1), run_state(BanditScheduler((VariationEmitter(GaussianMutation(0.1); batch_size=2),); n_active=1), dev), dev)
 end
 
 @testset "conformance" begin
@@ -461,35 +461,36 @@ end
 
 @testset "DeviceCMAEmitter" begin
     prob = Rastrigin(6)
-    emitter = QD.DeviceCMAEmitter(6; n_emitters=4, sigma0=0.5)
-    @test QD.batch_size(emitter) == 4 * QD.batch_size(emitter.searches[1])
-    @test length(emitter.searches) == 4
-    # every search keeps its own copy of a ranker with state
-    directed = QD.DeviceCMAEmitter(6; n_emitters=2, sigma0=0.5, ranker=QD.TwoStageRandomDirectionRanker())
-    @test directed.searches[1].ranker !== directed.searches[2].ranker
-    @test_throws "n_emitters must be at least 1, got 0" QD.DeviceCMAEmitter(6; n_emitters=0, sigma0=0.5)
-
     archive = DeviceGridArchive(prob; dims=(10, 10), device=Array)
     xs = [QD.random_solution(Xoshiro(k), prob) for k in 1:30]
     QD.add_batch!(archive, xs, [QD.evaluate(prob, x) for x in xs])
+
+    settings = QD.DeviceCMAEmitter(6; n_emitters=4, sigma0=0.5)
+    @test !ismutable(settings) && QD.batch_size(settings) == 4 * QD.batch_size(settings.search)
+    emitter = run_state(settings, archive)
+    @test emitter isa QD.DeviceCMAEmitterState && emitter.emitter === settings
+    @test QD.batch_size(emitter) == QD.batch_size(settings) && length(emitter.searches) == 4
+    @test allunique(objectid(s.es) for s in emitter.searches)
+    @test_throws "ask takes the state of a run, which init_state(rng, emitter, archive) builds from a DeviceCMAEmitter" QD.ask(Xoshiro(1), settings, archive)
+    @test_throws "n_emitters must be at least 1, got 0" QD.DeviceCMAEmitter(6; n_emitters=0, sigma0=0.5)
     test_emitter(QD.DeviceCMAEmitter(6; n_emitters=3, sigma0=0.5), deepcopy(archive), prob)
 
     # the searches start from x0, or from elites of the archive
     near = QD.DeviceCMAEmitter(6; n_emitters=3, sigma0=1e-6, x0=fill(0.25, 6))
-    batch = QD.ask(Xoshiro(1), near, archive)
+    batch = QD.ask(Xoshiro(1), run_state(near, archive), archive)
     @test batch isa QD.DeviceBatch{Float64}
     @test all(x -> maximum(abs, x .- 0.25) < 1e-4, batch)
     elite_set = [x for (x, _) in QD.elites(archive)]
-    from_elites = QD.DeviceCMAEmitter(6; n_emitters=5, sigma0=1e-6)
+    from_elites = run_state(QD.DeviceCMAEmitter(6; n_emitters=5, sigma0=1e-6), archive)
     @test all(x -> any(e -> maximum(abs, x - e) < 1e-4, elite_set), QD.ask(Xoshiro(2), from_elites, archive))
-    @test collect(QD.ask(Xoshiro(3), deepcopy(near), archive)) == collect(QD.ask(Xoshiro(3), deepcopy(near), archive))
+    @test collect(QD.ask(Xoshiro(3), run_state(near, archive), archive)) == collect(QD.ask(Xoshiro(3), run_state(near, archive), archive))
 
-    @test_throws "tell! needs the results of the batch that the last ask returned" QD.tell!(QD.DeviceCMAEmitter(6; n_emitters=2, sigma0=0.5), [], [], [])
-    asked = deepcopy(near)
+    @test_throws "tell! needs the results of the batch that the last ask returned" QD.tell!(run_state(QD.DeviceCMAEmitter(6; n_emitters=2, sigma0=0.5), archive), [], [], [])
+    asked = run_state(near, archive)
     b = QD.ask(Xoshiro(1), asked, archive)
     @test_throws "expected 27 solutions, evaluations and results but got 2, 2 and 2" QD.tell!(asked, b[1:2], b[1:2], b[1:2])
-    @test_throws "a DeviceCMAEmitter adds its candidates to a device archive such as a DeviceGridArchive, not a GridArchive" QD.ask(Xoshiro(1), near, GridArchive(prob; dims=(2, 2)))
-    @test_throws "the solutions of the archive have 6 entries but the emitter has dimension 4" QD.ask(Xoshiro(1), QD.DeviceCMAEmitter(4; n_emitters=2, sigma0=0.5), archive)
+    @test_throws "a DeviceCMAEmitter adds its candidates to a device archive such as a DeviceGridArchive, not a GridArchive" QD.ask(Xoshiro(1), run_state(near, archive), GridArchive(prob; dims=(2, 2)))
+    @test_throws "the solutions of the archive have 6 entries but the emitter has dimension 4" QD.ask(Xoshiro(1), run_state(QD.DeviceCMAEmitter(4; n_emitters=2, sigma0=0.5), archive), archive)
 
     # CMA-ME on a device: reproducible, with restarts, close to the host in quality
     alg = CMAME(prob; dims=(10, 10), sigma0=0.5, n_emitters=8, device=Array)

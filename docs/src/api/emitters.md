@@ -11,6 +11,7 @@ archive did with them.
 
 ```@docs
 AbstractEmitter
+QualityDiversity.init_state
 QualityDiversity.ask
 QualityDiversity.tell!
 QualityDiversity.batch_size
@@ -28,6 +29,7 @@ ParallelVariationEmitter
 
 ```@docs
 CMAEmitter
+QualityDiversity.CMAEmitterState
 ```
 
 ### Evolution strategies
@@ -53,7 +55,7 @@ QualityDiversity.PyribsCMA
 ```@docs
 QualityDiversity.AbstractRanker
 QualityDiversity.rank_key
-QualityDiversity.reset_ranker!
+QualityDiversity.reset_ranker
 QualityDiversity.ObjectiveRanker
 QualityDiversity.ImprovementRanker
 QualityDiversity.TwoStageImprovementRanker
@@ -90,6 +92,7 @@ round.
 
 ```@docs
 GradientArborescenceEmitter
+QualityDiversity.GradientArborescenceState
 GradientOperatorEmitter
 QualityDiversity.ask_gradients
 QualityDiversity.tell_gradients!
@@ -102,6 +105,7 @@ QualityDiversity.GradientAscent
 
 ```@docs
 BanditScheduler
+QualityDiversity.BanditSchedulerState
 QualityDiversity.active
 QualityDiversity.ReselectRule
 QualityDiversity.ReselectTerminated

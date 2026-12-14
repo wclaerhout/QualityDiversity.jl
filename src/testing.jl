@@ -622,14 +622,18 @@ batch_type(::QD.DeviceCellArchive) = QD.DeviceBatch
 
 Check that `emitter` meets the contract of [`AbstractEmitter`](@ref QualityDiversity.AbstractEmitter). `archive`
 must be an archive for `prob` that already holds at least one solution. The
-check modifies both `emitter` and `archive`.
+check modifies `archive`, but not `emitter`.
 
-`batch_size` must be a positive integer, and `ask` must return that many
-genotypes of the archive's genotype type, inferrably, as a `Vector`, or as a
-[`DeviceBatch`](@ref QualityDiversity.DeviceBatch) for a
-[`DeviceCellArchive`](@ref QualityDiversity.DeviceCellArchive), none of them an object
+[`init_state`](@ref QualityDiversity.init_state) must build the state of a run
+inferrably, with the batch size of the emitter. `batch_size` must be a positive integer,
+and `ask` on the state must return that many genotypes of the archive's genotype type,
+inferrably, as a `Vector`, or as a [`DeviceBatch`](@ref QualityDiversity.DeviceBatch) for
+a [`DeviceCellArchive`](@ref QualityDiversity.DeviceCellArchive), none of them an object
 the archive stores. The batch must then pass through `evaluate_batch`, `add_batch!` and
-`tell!`.
+`tell!`, and the state must ask again.
+
+A run must not change `emitter`: after a round, a new state of `emitter` asks the same
+first batch, with the same random numbers, from a copy of the archive as it was.
 
 An emitter whose [`ask_gradients`](@ref QualityDiversity.ask_gradients) returns solutions
 first gets them back through `evaluate_gradient_batch`, `add_batch!` and
@@ -643,20 +647,15 @@ function test_emitter(emitter::QD.AbstractEmitter, archive::QD.AbstractArchive{G
         @test length(archive) >= 1
         @test QD.batch_size(emitter) isa Integer
         @test QD.batch_size(emitter) >= 1
+        before = deepcopy(archive)
 
-        points = QD.ask_gradients(Xoshiro(4), emitter, archive)
-        if points !== nothing
-            @testset "tell_gradients!" begin
-                @test points isa batch_type(archive)
-                evs, jacobians = QD.evaluate_gradient_batch(prob, points)
-                results = QD.add_evaluated!(archive, points, evs, jacobians)
-                @test QD.tell_gradients!(emitter, points, evs, jacobians, results) === nothing
-            end
-        end
+        state = @inferred QD.init_state(Xoshiro(3), emitter, archive)
+        @test state isa QD.AbstractEmitter
+        @test QD.batch_size(state) == QD.batch_size(emitter)
 
-        xs = @inferred QD.ask(Xoshiro(5), emitter, archive)
+        xs = first_batch(state, archive, prob)
         @test xs isa batch_type(archive)
-        @test length(xs) == QD.batch_size(emitter)
+        @test length(xs) == QD.batch_size(state)
         if ismutabletype(G) && xs isa Vector
             # The archive stores by reference, so a candidate must be a new object.
             stored = Set{UInt}(objectid(g) for (g, _) in QD.elites(archive))
@@ -665,10 +664,33 @@ function test_emitter(emitter::QD.AbstractEmitter, archive::QD.AbstractArchive{G
 
         @testset "tell!" begin
             evs, results = evaluate_and_add(prob, archive, xs)
-            @test QD.tell!(emitter, xs, evs, results) === nothing
+            @test QD.tell!(state, xs, evs, results) === nothing
+            again = first_batch(state, archive, prob)
+            @test length(again) == QD.batch_size(state)
+            evs, results = evaluate_and_add(prob, archive, again)
+            @test QD.tell!(state, again, evs, results) === nothing
+        end
+
+        @testset "the emitter is unchanged" begin
+            fresh = QD.init_state(Xoshiro(3), emitter, before)
+            ismutable(state) && @test fresh !== state
+            @test first_batch(fresh, before, prob) == xs
         end
     end
     return nothing
+end
+
+# The candidates of one round of `state`: the points of `ask_gradients`, if any, are
+# evaluated, added and told first, as in `step!`.
+function first_batch(state, archive, prob)
+    points = QD.ask_gradients(Xoshiro(4), state, archive)
+    if points !== nothing
+        @test points isa batch_type(archive)
+        evs, jacobians = QD.evaluate_gradient_batch(prob, points)
+        results = QD.add_evaluated!(archive, points, evs, jacobians)
+        @test QD.tell_gradients!(state, points, evs, jacobians, results) === nothing
+    end
+    return @inferred QD.ask(Xoshiro(5), state, archive)
 end
 
 end

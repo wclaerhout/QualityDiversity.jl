@@ -133,3 +133,41 @@ end
     @test length(solve(spread, mels; budget=300, rng=Xoshiro(1)).archive) > 0
     @test only(MELS(mels.archive; emitter=ParallelVariationEmitter).emitters) isa ParallelVariationEmitter
 end
+
+# A variation that holds an object it uses, as one that holds a process or a connection
+# would, and counts the children it makes.
+struct CountingMutation <: AbstractVariation
+    calls::Base.RefValue{Int}
+end
+function QD.vary(rng, op::CountingMutation, parent)
+    op.calls[] += 1
+    return parent .+ 0.1 .* randn(rng, length(parent))
+end
+
+# An emitter with state that defines no `init_state`.
+mutable struct ForgetfulEmitter <: AbstractEmitter
+    rounds::Int
+end
+QD.batch_size(::ForgetfulEmitter) = 4
+QD.ask(rng, e::ForgetfulEmitter, archive::AbstractArchive{G}) where {G} = QD.sample_elites(rng, archive, 4)
+
+@testset "emitter states" begin
+    prob = QDProblem(x -> (-sum(abs2, x), (x[1], x[2])); init=rng -> randn(rng, 3), bounds=((-3, 3), (-3, 3)))
+    archive = GridArchive(prob; dims=(5, 5))
+    # an emitter without state is its own state
+    emitter = VariationEmitter(GaussianMutation(0.1); batch_size=4)
+    @test QD.init_state(Xoshiro(1), emitter, archive) === emitter
+
+    # a run uses the variation of the emitter, not a copy of it
+    op = CountingMutation(Ref(0))
+    alg = QDAlgorithm(archive, (VariationEmitter(op; batch_size=10),))
+    state = init(prob, alg; budget=100, rng=Xoshiro(1))
+    @test only(state.emitters).op === op
+    solve!(state)
+    @test op.calls[] == 90                                  # every child after the initial ten
+    solve(prob, alg; budget=100, rng=Xoshiro(1))
+    @test op.calls[] == 180
+
+    # a mutable emitter needs init_state, or a run would change the next one
+    @test_throws "ForgetfulEmitter is a mutable struct, so a run that changed it would change the next run too; define QualityDiversity.init_state(rng, emitter::ForgetfulEmitter, archive)" init(prob, QDAlgorithm(archive, (ForgetfulEmitter(0),)); budget=100)
+end
