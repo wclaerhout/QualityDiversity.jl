@@ -84,6 +84,11 @@ A crossover defines `vary(rng, op, p1, p2)` and
 genotype type, so that the archive is concretely typed:
 `MAPElites(prob; dims, genotype=String, variation=LetterMutation())`.
 
+When `vary` itself is slow, for example when it calls an external tool, a
+[`ParallelVariationEmitter`](@ref) makes the children of a batch in parallel tasks:
+`MAPElites(prob; dims, variation=op, emitter=ParallelVariationEmitter)`. Its `vary` must
+then be safe to call from several tasks at once.
+
 ## An emitter
 
 An emitter defines [`ask`](@ref QualityDiversity.ask), which returns a batch of

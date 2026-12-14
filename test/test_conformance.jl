@@ -188,6 +188,7 @@ end
     filled() = (a = GridArchive(prob; dims=(8, 8)); QD.add_batch!(a, xs, evs); a)
     for op in (GaussianMutation(0.2), IsoLineVariation(0.05, 0.3), PolynomialMutation(-5.12, 5.12), UniformCrossover())
         test_emitter(VariationEmitter(op; batch_size=16), filled(), prob)
+        test_emitter(ParallelVariationEmitter(op; batch_size=16), filled(), prob)
     end
     for (ranker, selection, restart) in ((QD.TwoStageImprovementRanker(), QD.FilterSelection(), QD.NoImprovementRestart()),
                                          (QD.ImprovementRanker(), QD.MuSelection(), QD.ConvergenceRestart()),

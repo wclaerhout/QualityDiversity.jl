@@ -1,13 +1,16 @@
 """
     MAPElites(prob; dims, bounds=nothing, batch_size=64, variation=GaussianMutation(0.1),
-              genotype=default_genotype(prob), fitness=Float64, outside=ClampOutside(),
-              phenotype=Nothing, device=nothing) -> QDAlgorithm
+              emitter=VariationEmitter, genotype=default_genotype(prob), fitness=Float64,
+              outside=ClampOutside(), phenotype=Nothing, device=nothing) -> QDAlgorithm
 
 MAP-Elites: an archive laid out by the problem's descriptor space, and one
 [`VariationEmitter`](@ref) that applies the `variation` operator to
 `batch_size` children per round, with parents chosen uniformly from the
 archive. `variation` can be a mutation such as [`GaussianMutation`](@ref) or a
-crossover such as [`IsoLineVariation`](@ref).
+crossover such as [`IsoLineVariation`](@ref). `emitter` is the type of the emitter, built
+as `emitter(variation; batch_size)`: `emitter=ParallelVariationEmitter` makes the children
+of a batch in parallel (see [`ParallelVariationEmitter`](@ref)), which pays off when
+`vary` is slow.
 
 For a problem with `descriptor_bounds`, the archive is a [`GridArchive`](@ref)
 with `dims` cells along each descriptor dimension, laid out over `bounds`, by default
@@ -29,7 +32,8 @@ Everything runs on the host unless `device` names an array type, such as `CuArra
 then the archive is a [`DeviceGridArchive`](@ref) in arrays of that type and the
 emitter a [`DeviceVariationEmitter`](@ref), so the variation, the evaluation and the
 insertion of a batch stay on the device. That needs a problem with `descriptor_bounds`,
-real-vector genotypes, no phenotype, and a `variation` that the device emitter supports.
+real-vector genotypes, no phenotype, a `variation` that the device emitter supports, and
+the default `emitter`.
 
 # Example
 
@@ -43,14 +47,15 @@ function MAPElites(prob::AbstractQDProblem; dims::Union{Tuple,Nothing}=nothing,
                    bounds::Union{Tuple,Nothing}=nothing,
                    batch_size::Integer=64,
                    variation::AbstractVariation=GaussianMutation(0.1),
+                   emitter::Type{E}=VariationEmitter,
                    genotype::Type=default_genotype(prob),
                    fitness::Type{<:Real}=Float64,
                    outside::OutsidePolicy=default_outside(prob),
                    phenotype::Type=Nothing,
-                   device::Union{Type,Nothing}=nothing)
+                   device::Union{Type,Nothing}=nothing) where {E<:AbstractEmitter}
     archive = map_elites_archive(device, descriptor_space(prob), prob, dims, bounds, genotype, fitness,
                                  outside, phenotype)
-    return variation_algorithm(archive; batch_size, variation)
+    return variation_algorithm(archive, emitter; batch_size, variation)
 end
 
 # The `outside` policy of the algorithm constructors: the nearest cell, as pyribs and
@@ -93,12 +98,22 @@ function grid_archive(device::Type, prob, dims, bounds, genotype, fitness, outsi
     return DeviceGridArchive(prob; dims, device, bounds, genotype, fitness, outside)
 end
 
-# `archive` with one VariationEmitter, or a DeviceVariationEmitter for an archive on a device.
-variation_algorithm(archive::AbstractArchive; batch_size, variation) =
-    QDAlgorithm(archive, (VariationEmitter(variation; batch_size),))
+# `archive` with one emitter of type `emitter` that applies `variation`, or a
+# DeviceVariationEmitter for an archive on a device. The type is a positional argument
+# with a type parameter: a keyword would hold it as a `UnionAll`, and the emitter type of
+# the algorithm would not be inferred.
+variation_algorithm(archive::AbstractArchive, ::Type{E}; batch_size, variation) where {E<:AbstractEmitter} =
+    QDAlgorithm(archive, (E(variation; batch_size),))
 
-variation_algorithm(archive::DeviceCellArchive; batch_size, variation) =
-    QDAlgorithm(archive, (DeviceVariationEmitter(variation; batch_size),))
+variation_algorithm(archive::DeviceCellArchive, ::Type{E}; batch_size, variation) where {E<:AbstractEmitter} =
+    QDAlgorithm(archive, (device_variation_emitter(E, variation, batch_size),))
+
+device_variation_emitter(::Type{VariationEmitter}, variation, batch_size) =
+    DeviceVariationEmitter(variation; batch_size)
+
+function device_variation_emitter(emitter::Type, variation, batch_size)
+    throw(ArgumentError("an archive on a device makes its children with a DeviceVariationEmitter, so emitter=$emitter does not apply; leave emitter at its default"))
+end
 
 # The threshold and density archives take a floating-point fitness; the constructors
 # that wrap one say so before they build the grid.
@@ -115,12 +130,13 @@ function emitter_tuple(make, n_emitters::Integer)
 end
 
 """
-    MAPElites(archive::AbstractArchive; batch_size=64, variation=GaussianMutation(0.1))
-        -> QDAlgorithm
+    MAPElites(archive::AbstractArchive; batch_size=64, variation=GaussianMutation(0.1),
+              emitter=VariationEmitter) -> QDAlgorithm
 
 MAP-Elites over any archive: `archive` with one [`VariationEmitter`](@ref) that
 applies `variation` to `batch_size` children per round, or a
-[`DeviceVariationEmitter`](@ref) for a [`DeviceCellArchive`](@ref). Use it to run MAP-Elites
+[`DeviceVariationEmitter`](@ref) for a [`DeviceCellArchive`](@ref). `emitter` is the type
+of the emitter on the host, as for `MAPElites(prob; ...)`. Use it to run MAP-Elites
 with an archive other than the grid, such as a [`CVTArchive`](@ref) or a
 [`DeviceCVTArchive`](@ref).
 
@@ -133,8 +149,9 @@ result = solve(prob, MAPElites(archive); budget=100_000, rng=Xoshiro(2))
 ```
 """
 function MAPElites(archive::AbstractArchive; batch_size::Integer=64,
-                   variation::AbstractVariation=GaussianMutation(0.1))
-    return variation_algorithm(archive; batch_size, variation)
+                   variation::AbstractVariation=GaussianMutation(0.1),
+                   emitter::Type{E}=VariationEmitter) where {E<:AbstractEmitter}
+    return variation_algorithm(archive, emitter; batch_size, variation)
 end
 
 """
@@ -412,14 +429,15 @@ problem_reference_point(prob) = reference_point(prob)
 
 """
     MOME(prob; dims, reference_point=reference_point(prob), max_front=50, batch_size=64,
-         variation=GaussianMutation(0.1), bounds=nothing, genotype=default_genotype(prob),
-         outside=ClampOutside(), duplicates=RejectDuplicates(), full_front=RejectNewcomer(),
-         phenotype=Nothing) -> QDAlgorithm
+         variation=GaussianMutation(0.1), emitter=VariationEmitter, bounds=nothing,
+         genotype=default_genotype(prob), outside=ClampOutside(), duplicates=RejectDuplicates(),
+         full_front=RejectNewcomer(), phenotype=Nothing) -> QDAlgorithm
 
 Multi-objective MAP-Elites (Pierrot et al., 2022): a [`ParetoGridArchive`](@ref), which keeps a
 Pareto front of at most `max_front` solutions in each cell of a grid with `dims` cells along
 each descriptor dimension, and one [`VariationEmitter`](@ref) that applies `variation` to
-`batch_size` children per round. A parent is a solution drawn uniformly from the front of a
+`batch_size` children per round; `emitter=ParallelVariationEmitter` makes them in parallel,
+as for [`MAPElites`](@ref). A parent is a solution drawn uniformly from the front of a
 cell drawn uniformly among the occupied ones. The problem returns a vector of objectives as
 its fitness. `reference_point` is the corner from which hypervolume is measured; a problem
 can supply it with [`reference_point`](@ref QualityDiversity.reference_point). `duplicates` and
@@ -446,28 +464,33 @@ function MOME(prob::AbstractQDProblem; dims::Tuple,
               reference_point::AbstractVector{<:Real}=problem_reference_point(prob),
               max_front::Integer=50, batch_size::Integer=64,
               variation::AbstractVariation=GaussianMutation(0.1),
+              emitter::Type{E}=VariationEmitter,
               bounds::Union{Tuple,Nothing}=nothing, genotype::Type=default_genotype(prob),
               outside::OutsidePolicy=ClampOutside(), duplicates::DuplicatePolicy=RejectDuplicates(),
-              full_front::FullFrontPolicy=RejectNewcomer(), phenotype::Type=Nothing)
+              full_front::FullFrontPolicy=RejectNewcomer(),
+              phenotype::Type=Nothing) where {E<:AbstractEmitter}
     archive = ParetoGridArchive(prob; dims, reference_point, max_front, bounds, genotype, outside,
                                 duplicates, full_front, phenotype)
-    return variation_algorithm(archive; batch_size, variation)
+    return variation_algorithm(archive, emitter; batch_size, variation)
 end
 
 """
-    MOME(archive::ParetoGridArchive; batch_size=64, variation=GaussianMutation(0.1)) -> QDAlgorithm
+    MOME(archive::ParetoGridArchive; batch_size=64, variation=GaussianMutation(0.1),
+         emitter=VariationEmitter) -> QDAlgorithm
 
-MOME over a given archive: `archive` with one [`VariationEmitter`](@ref).
+MOME over a given archive: `archive` with one [`VariationEmitter`](@ref), or an emitter of
+the type `emitter`.
 """
 function MOME(archive::AbstractParetoArchive; batch_size::Integer=64,
-              variation::AbstractVariation=GaussianMutation(0.1))
-    return variation_algorithm(archive; batch_size, variation)
+              variation::AbstractVariation=GaussianMutation(0.1),
+              emitter::Type{E}=VariationEmitter) where {E<:AbstractEmitter}
+    return variation_algorithm(archive, emitter; batch_size, variation)
 end
 
 """
     MELS(prob::SampledSpread; dims, batch_size=64, variation=GaussianMutation(0.1),
-         bounds=nothing, genotype=default_genotype(prob), fitness=Float64,
-         outside=ClampOutside(), phenotype=Nothing) -> QDAlgorithm
+         emitter=VariationEmitter, bounds=nothing, genotype=default_genotype(prob),
+         fitness=Float64, outside=ClampOutside(), phenotype=Nothing) -> QDAlgorithm
 
 MAP-Elites with low spread (Mace et al., 2023): MAP-Elites for a noisy problem in which an
 elite is replaced only by a solution with higher fitness and no larger spread, the mean
@@ -478,7 +501,7 @@ descriptor dimension, and one [`VariationEmitter`](@ref) applies `variation` to
 
 `prob` is a [`SampledSpread`](@ref) problem, which evaluates every solution `n_samples`
 times; pass the same problem to `solve`. The other arguments are those of
-[`MAPElites`](@ref).
+[`MAPElites`](@ref); `emitter=ParallelVariationEmitter` makes the children in parallel.
 
 # Example
 
@@ -491,11 +514,12 @@ result = solve(prob, MELS(prob; dims=(20, 20)); budget=200_000, rng=Xoshiro(1))
 """
 function MELS(prob::SampledSpread; dims::Tuple, batch_size::Integer=64,
               variation::AbstractVariation=GaussianMutation(0.1),
+              emitter::Type{E}=VariationEmitter,
               bounds::Union{Tuple,Nothing}=nothing, genotype::Type=default_genotype(prob),
               fitness::Type{<:Real}=Float64, outside::OutsidePolicy=ClampOutside(),
-              phenotype::Type=Nothing)
+              phenotype::Type=Nothing) where {E<:AbstractEmitter}
     archive = SpreadArchive(grid_archive(prob; dims, bounds, genotype, fitness, outside, phenotype))
-    return variation_algorithm(archive; batch_size, variation)
+    return variation_algorithm(archive, emitter; batch_size, variation)
 end
 
 function MELS(prob::AbstractQDProblem; kwargs...)
@@ -503,12 +527,14 @@ function MELS(prob::AbstractQDProblem; kwargs...)
 end
 
 """
-    MELS(archive::SpreadArchive; batch_size=64, variation=GaussianMutation(0.1)) -> QDAlgorithm
+    MELS(archive::SpreadArchive; batch_size=64, variation=GaussianMutation(0.1),
+         emitter=VariationEmitter) -> QDAlgorithm
 
 MELS over a given archive, such as a [`SpreadArchive`](@ref) around a [`CVTArchive`](@ref):
-`archive` with one [`VariationEmitter`](@ref).
+`archive` with one [`VariationEmitter`](@ref), or an emitter of the type `emitter`.
 """
 function MELS(archive::SpreadArchive; batch_size::Integer=64,
-              variation::AbstractVariation=GaussianMutation(0.1))
-    return variation_algorithm(archive; batch_size, variation)
+              variation::AbstractVariation=GaussianMutation(0.1),
+              emitter::Type{E}=VariationEmitter) where {E<:AbstractEmitter}
+    return variation_algorithm(archive, emitter; batch_size, variation)
 end
