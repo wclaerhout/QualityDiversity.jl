@@ -21,6 +21,7 @@ QualityDiversity.restarts
 
 ```@docs
 VariationEmitter
+ParallelVariationEmitter
 ```
 
 ## CMA emitter

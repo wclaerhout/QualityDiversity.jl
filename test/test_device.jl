@@ -298,6 +298,8 @@ end
     alg = MAPElites(prob; dims=(10, 10), batch_size=200, variation=GaussianMutation(0.5), device=Array)
     @test alg.archive isa DeviceGridArchive{Float64,Float64}
     @test alg.emitters[1] isa QD.DeviceVariationEmitter
+    @test_throws "makes its children with a DeviceVariationEmitter, so emitter=ParallelVariationEmitter does not apply" MAPElites(
+        prob; dims=(10, 10), device=Array, emitter=ParallelVariationEmitter)
     result = solve(prob, alg; budget=6_000, rng=Xoshiro(1))
     @test result.n_evals == 6_000
     @test result.archive isa DeviceGridArchive

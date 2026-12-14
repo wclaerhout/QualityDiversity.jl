@@ -89,7 +89,7 @@ export GridArchive, SlidingBoundariesArchive, CVTArchive, CategoricalArchive, Un
     SpreadArchive, ParetoGridArchive, UnstructuredCategoricalParetoArchive, GradientArchive, DeviceGridArchive, DeviceCVTArchive
 export ThrowOutside, ClampOutside, RejectOutside
 export GaussianMutation, IsoLineVariation, PolynomialMutation, UniformCrossover
-export VariationEmitter, CMAEmitter, BanditScheduler, GradientArborescenceEmitter, GradientOperatorEmitter
+export VariationEmitter, ParallelVariationEmitter, CMAEmitter, BanditScheduler, GradientArborescenceEmitter, GradientOperatorEmitter
 export MAPElites, CMAME, CMAMAE, CMAMEGA, CMAMAEGA, OMGMEGA, MOME, MELS, DDS
 export init, step!, solve!, solve
 export qd_score, coverage, max_fitness, mean_fitness, cqd_score, hypervolume, global_hypervolume
