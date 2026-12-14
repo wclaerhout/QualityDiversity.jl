@@ -80,12 +80,15 @@ end
     init(prob, alg::QDAlgorithm; budget, rng=Random.default_rng(), callback=nothing,
          init_size=<sum of the emitters' batch sizes>) -> QDState
 
-Prepare a run. The archive of `alg` is copied and the copy filled with `init_size`
-solutions from [`random_solution`](@ref QualityDiversity.random_solution). Then every
-emitter builds the state of the run with
-[`init_state`](@ref QualityDiversity.init_state), in order. `alg` is not modified, and its
-emitters are not copied: a variation or an emitter that holds a resource outside Julia,
-such as a process or a connection, keeps it, and every run of `alg` uses the same one.
+Prepare a run. The archive of `alg` is copied with `deepcopy` and the copy filled with
+`init_size` solutions from [`random_solution`](@ref QualityDiversity.random_solution).
+Then every emitter builds the state of the run with
+[`init_state`](@ref QualityDiversity.init_state), in order. `alg` is not modified, so
+every run of `alg` starts from its archive as it is, elites included. Its emitters are not
+copied: a variation or an emitter that holds a resource outside Julia, such as a process
+or a connection, keeps it, and every run of `alg` uses the same one. An archive that holds
+such a resource gets a copy of it, unless the resource's type has the `deepcopy` method
+described under [`AbstractArchive`](@ref).
 
 `budget` is the number of evaluations, including the initial ones. A problem that
 evaluates a solution several times, such as [`Sampled`](@ref), counts every one. A run stops

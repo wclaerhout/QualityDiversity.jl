@@ -190,6 +190,13 @@ metrics, and differ only in `cell_index`. Read the source of
 [`test_archive`](@ref QualityDiversity.Testing.test_archive), which also checks that
 `cell_index` and `add!` do not allocate.
 
+[`init`](@ref) copies the archive with `deepcopy`, so that a run never changes the
+archive of the algorithm and every run starts from it. An archive that holds a resource
+outside Julia, such as an open file, a database connection or a Python object, would get
+a copy that is not connected to it; it shares the resource instead with
+`Base.deepcopy_internal(r::MyResource, ::IdDict) = r`, as described under
+[`AbstractArchive`](@ref).
+
 ## Checking conformance in your tests
 
 The checks of `QualityDiversity.Testing` run inside a `@testset`, so they report to
