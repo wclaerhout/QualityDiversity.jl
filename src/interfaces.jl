@@ -326,6 +326,18 @@ without one.
 
 - [`add_batch!(archive, xs, evs)`](@ref QualityDiversity.add_batch!)
 - `Base.empty!(archive)`
+
+# Copies
+
+[`init`](@ref) runs on a `deepcopy` of the archive of the algorithm, so that every run
+starts from the same archive. `deepcopy` copies Julia objects, not what they point to
+outside Julia: the copy of a handle to a file, a database connection or a Python object
+is not connected to it. An archive that holds such a resource shares it between the copies
+with one method for the resource's type:
+
+```julia
+Base.deepcopy_internal(r::MyResource, ::IdDict) = r
+```
 """
 abstract type AbstractArchive{G,F,D,P} end
 
