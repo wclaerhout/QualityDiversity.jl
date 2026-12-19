@@ -153,7 +153,7 @@ QD.ask(rng, e::ForgetfulEmitter, archive::AbstractArchive{G}) where {G} = QD.sam
 
 @testset "emitter states" begin
     prob = QDProblem(x -> (-sum(abs2, x), (x[1], x[2])); init=rng -> randn(rng, 3), bounds=((-3, 3), (-3, 3)))
-    archive = GridArchive(prob; dims=(5, 5))
+    archive = GridArchive(prob; dims=(5, 5), outside=ClampOutside())
     # an emitter without state is its own state
     emitter = VariationEmitter(GaussianMutation(0.1); batch_size=4)
     @test QD.init_state(Xoshiro(1), emitter, archive) === emitter
@@ -169,5 +169,5 @@ QD.ask(rng, e::ForgetfulEmitter, archive::AbstractArchive{G}) where {G} = QD.sam
     @test op.calls[] == 180
 
     # a mutable emitter needs init_state, or a run would change the next one
-    @test_throws "ForgetfulEmitter is a mutable struct, so a run that changed it would change the next run too; define QualityDiversity.init_state(rng, emitter::ForgetfulEmitter, archive)" init(prob, QDAlgorithm(archive, (ForgetfulEmitter(0),)); budget=100)
+    @test_throws "ForgetfulEmitter is a mutable struct, so a run that changed it would change the next run too; define QualityDiversity.init_state(rng, emitter::ForgetfulEmitter, archive)" init(prob, QDAlgorithm(archive, (ForgetfulEmitter(0),)); budget=100, rng=Xoshiro(1))
 end
