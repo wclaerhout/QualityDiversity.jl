@@ -403,13 +403,24 @@ end
              normalize=true, bounds=nothing, genotype=default_genotype(prob), fitness=Float64,
              outside=ClampOutside(), phenotype=Nothing) -> QDAlgorithm
 
-CMA-MAEGA (Fontaine and Nikolaidis, 2023): [`CMAMEGA`](@ref) with the rules of
-[`CMAMAE`](@ref): candidates ranked by their improvement over the threshold of their cell,
-the best half recombined, restarts on convergence only, over a [`ThresholdArchive`](@ref)
-around a [`GridArchive`](@ref). `threshold_min` and `learning_rate` are those of the
-[`ThresholdArchive`](@ref); `optimizer`, the rule that moves the solution point, is that of
-the [`GradientArborescenceEmitter`](@ref)s. `solve` returns the result archive, which holds
-the best solution of every cell. The default batch size is that of [`CMAMEGA`](@ref).
+CMA-MAEGA (Fontaine and Nikolaidis, 2023, "Covariance Matrix Adaptation MAP-Annealing"):
+[`CMAMEGA`](@ref) with the archive of [`CMAMAE`](@ref), for problems whose fitness and
+descriptor are differentiable: children step from a point along the gradients of both, with
+weights that CMA-ES learns. A candidate is ranked by how far its fitness exceeds the
+threshold of its cell, and a threshold moves toward the fitness of the solutions that pass
+it only slowly, at the rate `learning_rate`. A search therefore keeps improving a region
+until its thresholds catch up, instead of leaving a cell as soon as it is filled. A higher
+rate favors exploration; `learning_rate=1` makes a threshold the fitness of the elite, as in
+CMA-MEGA. The paper uses `0.01`.
+
+The algorithm is a [`ThresholdArchive`](@ref) around a [`GridArchive`](@ref) with the rules
+of [`CMAMAE`](@ref): the best half of the candidates recombined, restarts on convergence
+only. The problem must provide the gradients; see
+[`evaluate_gradient`](@ref QualityDiversity.evaluate_gradient). `threshold_min` and
+`learning_rate` are those of the [`ThresholdArchive`](@ref); `optimizer`, the rule that
+moves the solution point, is that of the [`GradientArborescenceEmitter`](@ref)s. `solve`
+returns the result archive, which holds the best solution of every cell. The default batch
+size is that of [`CMAMEGA`](@ref).
 """
 function CMAMAEGA(prob::AbstractQDProblem; dims::Tuple, sigma0::Real, threshold_min::Real,
                   learning_rate::Real=0.01,
@@ -477,20 +488,20 @@ problem_reference_point(prob) = reference_point(prob)
          outside=ClampOutside(), duplicates=RejectDuplicates(), full_front=RejectNewcomer(),
          phenotype=Nothing) -> QDAlgorithm
 
-Multi-objective MAP-Elites (Pierrot et al., 2022): a [`ParetoGridArchive`](@ref), which keeps a
-Pareto front of at most `max_front` solutions in each cell of a grid with `dims` cells along
-each descriptor dimension, and one [`VariationEmitter`](@ref) that applies `variation` to
-`batch_size` children per round. A parent is a solution drawn uniformly from the front of a
-cell drawn uniformly among the occupied ones. The problem returns a vector of objectives as
-its fitness. `reference_point` is the corner from which hypervolume is measured; a problem
-can supply it with [`reference_point`](@ref QualityDiversity.reference_point). `duplicates` and
-`full_front` decide about a solution whose objectives equal those of a stored one and about
-one for a full front; see [`ParetoGridArchive`](@ref). With `full_front=QualityDiversity.ReplaceCrowded()` the
-archive keeps fronts as MOME-PGX does (Janmohamed et al., 2023), whose crowding-based
-selection of parents and policy-gradient variation are not part of this constructor.
-The default `variation` is that of [`MAPElites`](@ref); the MOME paper uses polynomial
-mutation with `eta=1` together with a crossover on its Rastrigin benchmarks, and
-`variation=PolynomialMutation(lower, upper; eta=1)` is the mutation alone.
+Multi-objective MAP-Elites (Pierrot et al., 2022), for problems whose fitness is a vector of
+objectives, all maximized. Instead of one elite, each cell keeps a Pareto front of at most
+`max_front` solutions, in a [`ParetoGridArchive`](@ref) with `dims` cells along each
+descriptor dimension. One [`VariationEmitter`](@ref) makes `batch_size` children per round
+with `variation`; a parent is drawn uniformly from the front of a cell drawn uniformly among
+the occupied ones.
+
+The default `variation` is `GaussianMutation(0.1)`, as for [`MAPElites`](@ref); the paper
+uses polynomial mutation with `eta=1` and a crossover, of which
+`variation=PolynomialMutation(lower, upper; eta=1)` is the mutation. `reference_point` is
+the corner from which hypervolume is measured; a problem can supply it with
+[`reference_point`](@ref QualityDiversity.reference_point). `duplicates` and `full_front`
+decide what happens to a solution whose objectives equal those of a stored one, and to one
+that reaches a full front; see [`ParetoGridArchive`](@ref).
 
 `solve` returns the archive, and a run records its MOQD score, coverage, the largest
 hypervolume of a cell and the number of solutions.
