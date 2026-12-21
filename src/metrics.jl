@@ -79,9 +79,14 @@ end
 
 The continuous quality-diversity score of Kent, Branke, Gaier and Mouret (2022), "A
 discretization-free metric for assessing quality diversity algorithms"; pyribs
-`cqd_score`. It measures an archive without reference to its cells: a user asks for a
-solution near a target descriptor `G` and accepts a distance from it at a price `θ`, and
-the archive recommends the elite that maximizes
+`cqd_score`. Where [`qd_score`](@ref) sums the fitness of the elites cell by cell, this
+score asks, for a set of target descriptors, how good and how close the best available
+elite is. It does not depend on the cells, so it compares archives with different
+cells: a grid and a CVT, two grid resolutions, or an archive without cells. It needs
+the target descriptors, which can be drawn at random, and the range of the fitness.
+
+A user asks for a solution near a target descriptor `G` and accepts a distance from it
+at a price `θ`, and the archive recommends the elite that maximizes
 
     ω = f / (f_max - f_min) - θ * norm(d - G) / distance_max
 
