@@ -43,12 +43,14 @@ include("archives/sliding.jl")
 include("archives/nearest_centroid.jl")
 include("archives/cvt.jl")
 include("archives/categorical.jl")
+include("archives/unstructured_categorical.jl")
 include("archives/unstructured.jl")
 include("archives/dns.jl")
 include("archives/density.jl")
 include("archives/threshold.jl")
 include("archives/spread.jl")
 include("archives/pareto.jl")
+include("archives/unstructured_categorical_pareto.jl")
 include("archives/gradient.jl")
 include("archives/device_cell_archive.jl")
 include("archives/device_grid.jl")
@@ -83,11 +85,11 @@ include("testing.jl")
 # submodule. Use them with a qualified name, `QualityDiversity.ObjectiveRanker()`.
 export AbstractQDProblem, AbstractStochasticQDProblem, AbstractArchive, AbstractVariation, AbstractEmitter
 export Evaluation, QDAlgorithm, QDProblem, StochasticQDProblem, Sampled, SampledSpread
-export GridArchive, SlidingBoundariesArchive, CVTArchive, CategoricalArchive, UnstructuredArchive, DNSArchive, DensityArchive, ThresholdArchive,
-    SpreadArchive, ParetoGridArchive, GradientArchive, DeviceGridArchive, DeviceCVTArchive
+export GridArchive, SlidingBoundariesArchive, CVTArchive, CategoricalArchive, UnstructuredCategoricalArchive, UnstructuredArchive, DNSArchive, DensityArchive, ThresholdArchive,
+    SpreadArchive, ParetoGridArchive, UnstructuredCategoricalParetoArchive, GradientArchive, DeviceGridArchive, DeviceCVTArchive
 export ThrowOutside, ClampOutside, RejectOutside
 export GaussianMutation, IsoLineVariation, PolynomialMutation, UniformCrossover
-export VariationEmitter, CMAEmitter, BanditScheduler, GradientArborescenceEmitter, GradientOperatorEmitter
+export VariationEmitter, ParallelVariationEmitter, CMAEmitter, BanditScheduler, GradientArborescenceEmitter, GradientOperatorEmitter
 export MAPElites, CMAME, CMAMAE, CMAMEGA, CMAMAEGA, OMGMEGA, MOME, MELS, DDS
 export init, step!, solve!, solve
 export qd_score, coverage, max_fitness, mean_fitness, cqd_score, hypervolume, global_hypervolume
@@ -96,7 +98,7 @@ export qd_score, coverage, max_fitness, mean_fitness, cqd_score, hypervolume, gl
 @compat public AddStatus, AddResult, QDState, QDResult, CQDScore, n_solutions, max_hypervolume, max_scores
 @compat public Expectation, Average, Median
 @compat public CentroidSeeding, KMeansPlusPlus, GreedyKMeansPlusPlus
-@compat public OutsidePolicy, DuplicatePolicy, RejectDuplicates, KeepDuplicates, FullFrontPolicy, RejectNewcomer, ReplaceCrowded
+@compat public OutsidePolicy, DuplicatePolicy, RejectDuplicates, KeepDuplicates, RejectSamePhenotype, FullFrontPolicy, RejectNewcomer, ReplaceCrowded
 @compat public DeviceVariationEmitter, DeviceCMAEmitter
 @compat public GradientOptimizer, AdamAscent, GradientAscent
 @compat public AbstractEvolutionStrategy, CMAES, PyribsCMAES, SepCMAES, LMMAES, OpenAIES
@@ -115,6 +117,7 @@ export qd_score, coverage, max_fitness, mean_fitness, cqd_score, hypervolume, gl
 @compat public Testing
 @compat public reset!, sample!, update!, should_stop
 @compat public CMAVariant, TextbookCMA, PyribsCMA
-@compat public ask, tell!, ask_gradients, tell_gradients!, batch_size, restarts, active, rank_key, reset_ranker!
+@compat public init_state, ask, tell!, ask_gradients, tell_gradients!, batch_size, restarts, active, rank_key, reset_ranker
+@compat public CMAEmitterState, GradientArborescenceState, DeviceCMAEmitterState, BanditSchedulerState
 
 end

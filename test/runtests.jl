@@ -15,6 +15,8 @@ const QD = QualityDiversity
     @testset "sliding boundaries archive" begin include("test_sliding.jl") end
     @testset "cvt archive" begin include("test_cvt.jl") end
     @testset "categorical archive" begin include("test_categorical.jl") end
+    @testset "unstructured categorical archive" begin include("test_unstructured_categorical.jl") end
+    @testset "unstructured categorical Pareto archive" begin include("test_unstructured_categorical_pareto.jl") end
     @testset "threshold archive" begin include("test_threshold.jl") end
     @testset "spread archive and MELS" begin include("test_spread.jl") end
     @testset "unstructured archive" begin include("test_unstructured.jl") end

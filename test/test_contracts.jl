@@ -59,16 +59,18 @@ const EXPORTS = [:AbstractArchive, :AbstractEmitter, :AbstractQDProblem, :Abstra
                  :BanditScheduler, :CMAEmitter, :CMAMAE, :CMAMAEGA, :CMAME, :CMAMEGA, :CVTArchive, :CategoricalArchive,
                  :ClampOutside, :DDS, :DNSArchive, :DensityArchive, :DeviceCVTArchive, :DeviceGridArchive, :Evaluation,
                  :GaussianMutation, :GradientArborescenceEmitter, :GradientArchive, :GradientOperatorEmitter, :GridArchive,
-                 :IsoLineVariation, :MAPElites, :MELS, :MOME, :OMGMEGA, :ParetoGridArchive, :PolynomialMutation,
-                 :QDAlgorithm, :QDProblem, :QualityDiversity, :RejectOutside, :Sampled, :SampledSpread,
+                 :IsoLineVariation, :MAPElites, :MELS, :MOME, :OMGMEGA, :ParallelVariationEmitter, :ParetoGridArchive,
+                 :PolynomialMutation, :QDAlgorithm, :QDProblem, :QualityDiversity, :RejectOutside, :Sampled, :SampledSpread,
                  :SlidingBoundariesArchive, :SpreadArchive, :StochasticQDProblem, :ThresholdArchive, :ThrowOutside,
-                 :UniformCrossover, :UnstructuredArchive, :VariationEmitter,
+                 :UniformCrossover, :UnstructuredArchive, :UnstructuredCategoricalArchive,
+                 :UnstructuredCategoricalParetoArchive, :VariationEmitter,
                  :coverage, :cqd_score, :global_hypervolume, :hypervolume, :init, :max_fitness, :mean_fitness, :qd_score,
                  :solve, :solve!, :step!]
 
 const PUBLIC_ONLY = (:AddStatus, :AddResult, :QDState, :QDResult, :Average, :Median, :OutsidePolicy, :DuplicatePolicy,
-                     :RejectDuplicates, :KeepDuplicates, :FullFrontPolicy, :RejectNewcomer, :ReplaceCrowded,
-                     :DeviceVariationEmitter, :DeviceCMAEmitter, :AdamAscent, :GradientAscent, :AbstractEvolutionStrategy,
+                     :RejectDuplicates, :KeepDuplicates, :RejectSamePhenotype, :FullFrontPolicy, :RejectNewcomer, :ReplaceCrowded,
+                     :DeviceVariationEmitter, :DeviceCMAEmitter, :CMAEmitterState, :GradientArborescenceState,
+                     :DeviceCMAEmitterState, :BanditSchedulerState, :AdamAscent, :GradientAscent, :AbstractEvolutionStrategy,
                      :CMAES, :PyribsCMAES, :SepCMAES, :LMMAES, :OpenAIES, :AbstractRanker, :ObjectiveRanker,
                      :ImprovementRanker, :TwoStageImprovementRanker, :TwoStageObjectiveRanker, :DirectionRanker,
                      :RandomDirectionRanker, :TwoStageRandomDirectionRanker, :AcceptedRandomDirectionRanker,
@@ -127,10 +129,9 @@ end
     @test alg isa QDAlgorithm{DummyArchive,Tuple{DummyEmitter,DummyEmitter}}
     @test_throws MethodError QDAlgorithm(DummyArchive(), [DummyEmitter()])
     @test QD.tell!(DummyEmitter(), [], [], []) === nothing
-    # an emitter with state keeps the batch it asked for, so one instance cannot run twice
+    # an emitter holds settings, and every run builds its states, so one may repeat
     cma = CMAEmitter(2; sigma0=0.5)
-    @test_throws "emitters[1] and emitters[3] are the same CMAEmitter; every emitter with state must be a separate instance" QDAlgorithm(DummyArchive(), (cma, DummyEmitter(), cma))
-    @test QDAlgorithm(DummyArchive(), (cma, CMAEmitter(2; sigma0=0.5))) isa QDAlgorithm
+    @test QDAlgorithm(DummyArchive(), (cma, DummyEmitter(), cma)).emitters[1] === cma
     @test QDAlgorithm(DummyArchive(), Tuple(CMAEmitter(2; sigma0=0.5) for _ in 1:3)).emitters isa NTuple{3,CMAEmitter}
 end
 

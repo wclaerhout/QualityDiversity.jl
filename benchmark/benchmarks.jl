@@ -180,25 +180,25 @@ const cma_archive = let a = GridArchive(sphere; dims=(100, 100))
     QD.add_batch!(a, xs, QD.evaluate_batch(sphere, xs))
     a
 end
-const cma_emitter = CMAEmitter(20; sigma0=0.5)
+const cma_emitter = QD.init_state(rng, CMAEmitter(20; sigma0=0.5), cma_archive)
 SUITE["emitter"]["Sphere/evaluate"] = @benchmarkable QD.evaluate($sphere, $(QD.random_solution(rng, sphere)))
 SUITE["emitter"]["CMAEmitter/ask"] = @benchmarkable QD.ask($rng, $cma_emitter, $cma_archive)
-SUITE["emitter"]["CMAEmitter/tell!"] = let xs = QD.ask(rng, CMAEmitter(20; sigma0=0.5), cma_archive)
+SUITE["emitter"]["CMAEmitter/tell!"] = let xs = QD.ask(rng, QD.init_state(rng, CMAEmitter(20; sigma0=0.5), cma_archive), cma_archive)
     evs = QD.evaluate_batch(sphere, xs)
     results = QD.add_batch!(deepcopy(cma_archive), xs, evs)
     # tell! needs a fresh ask before each call; only tell! is timed
-    @benchmarkable QD.tell!(e, $xs, $evs, $results) setup = (e = CMAEmitter(20; sigma0=0.5); QD.ask($rng, e, $cma_archive)) evals = 1
+    @benchmarkable QD.tell!(e, $xs, $evs, $results) setup = (e = QD.init_state($rng, CMAEmitter(20; sigma0=0.5), $cma_archive); QD.ask($rng, e, $cma_archive)) evals = 1
 end
 for (name, kwargs) in (("SepCMAES", (; strategy=QD.SepCMAES)), ("LMMAES", (; strategy=QD.LMMAES, batch_size=10)),
                        ("OpenAIES", (; strategy=QD.OpenAIES)),
                        ("RandomDirection", (; ranker=QD.TwoStageRandomDirectionRanker())))
-    SUITE["emitter"]["CMAEmitter/$name/ask"] = let e = CMAEmitter(20; sigma0=0.5, kwargs...)
+    SUITE["emitter"]["CMAEmitter/$name/ask"] = let e = QD.init_state(rng, CMAEmitter(20; sigma0=0.5, kwargs...), cma_archive)
         @benchmarkable QD.ask($rng, $e, $cma_archive)
     end
-    SUITE["emitter"]["CMAEmitter/$name/tell!"] = let xs = QD.ask(rng, CMAEmitter(20; sigma0=0.5, kwargs...), cma_archive)
+    SUITE["emitter"]["CMAEmitter/$name/tell!"] = let xs = QD.ask(rng, QD.init_state(rng, CMAEmitter(20; sigma0=0.5, kwargs...), cma_archive), cma_archive)
         evs = QD.evaluate_batch(sphere, xs)
         results = QD.add_batch!(deepcopy(cma_archive), xs, evs)
-        @benchmarkable QD.tell!(e, $xs, $evs, $results) setup = (e = CMAEmitter(20; sigma0=0.5, $kwargs...); QD.ask($rng, e, $cma_archive)) evals = 1
+        @benchmarkable QD.tell!(e, $xs, $evs, $results) setup = (e = QD.init_state($rng, CMAEmitter(20; sigma0=0.5, $kwargs...), $cma_archive); QD.ask($rng, e, $cma_archive)) evals = 1
     end
 end
 SUITE["algorithm"]["CMAME/step!"] = let alg = CMAME(sphere; dims=(100, 100), sigma0=0.5)

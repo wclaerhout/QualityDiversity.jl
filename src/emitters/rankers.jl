@@ -11,9 +11,9 @@ descending key; ties keep their order in the batch. A key is a `Float64` or a tu
 numbers that compares lexicographically. A batch is flat, and the search restarts,
 when the best and the worst key are the same.
 
-A ranker with state, such as a random direction, defines
-[`reset_ranker!`](@ref QualityDiversity.reset_ranker!), which an emitter calls
-whenever a search starts. An emitter keeps its own copy of its ranker.
+A ranker that changes from one search to the next, such as a random direction, defines
+[`reset_ranker`](@ref QualityDiversity.reset_ranker), which returns the ranker of a new
+search. A ranker is never changed in place, so one ranker can serve several emitters.
 
 The rankers are [`TwoStageImprovementRanker`](@ref), [`ImprovementRanker`](@ref),
 [`ObjectiveRanker`](@ref), [`TwoStageObjectiveRanker`](@ref),
@@ -134,23 +134,24 @@ candidate and `result` what the archive made of it. A new ranker defines this me
 function rank_key end
 
 """
-    reset_ranker!(rng, ranker::AbstractRanker, archive)
+    reset_ranker(rng, ranker::AbstractRanker, archive) -> AbstractRanker
 
-Prepare `ranker` for a new search. An emitter calls it when its first search starts and
-after every restart. The default does nothing; [`DirectionRanker`](@ref)s draw a new
-direction.
+The ranker of a new search, of the same type as `ranker`, which it must not change. An
+emitter calls it when its first search starts and after every restart, and ranks with the
+result until the next. The default returns `ranker`; a [`DirectionRanker`](@ref) returns
+one with a new direction.
 """
-reset_ranker!(rng, ranker::AbstractRanker, archive) = nothing
+reset_ranker(rng, ranker::AbstractRanker, archive) = ranker
 
-function reset_ranker!(rng, ranker::DirectionRanker, archive)
+function reset_ranker(rng, ranker::R, archive) where {R<:DirectionRanker}
     bounds = descriptor_bounds(archive)
     bounds === nothing &&
         throw(ArgumentError("$(nameof(typeof(archive))) does not report the bounds of its descriptor space, from which a $(nameof(typeof(ranker))) draws its directions"))
-    resize!(ranker.direction, length(bounds))
+    direction = Vector{Float64}(undef, length(bounds))
     for (i, (lo, hi)) in enumerate(bounds)
-        ranker.direction[i] = randn(rng) * (hi - lo)
+        direction[i] = randn(rng) * (hi - lo)
     end
-    return nothing
+    return R(direction)
 end
 
 rank_key(::ObjectiveRanker, ev, result) = Float64(ev.fitness)
@@ -168,7 +169,7 @@ rank_key(::TwoStageObjectiveRanker, ev, result) = (status_stage(result), Float64
 function projection(ranker::DirectionRanker, ev)
     direction = ranker.direction
     isempty(direction) &&
-        throw(ArgumentError("the direction of the ranker is not set; reset_ranker! draws it when a search starts"))
+        throw(ArgumentError("the direction of the ranker is not set; reset_ranker draws it when a search starts"))
     length(ev.descriptor) == length(direction) ||
         throw(ArgumentError("the descriptor has $(length(ev.descriptor)) dimensions but the direction has $(length(direction))"))
     return sum(i -> direction[i] * Float64(ev.descriptor[i]), eachindex(direction))

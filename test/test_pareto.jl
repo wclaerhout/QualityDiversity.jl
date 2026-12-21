@@ -144,6 +144,160 @@ end
     end
 end
 
+# An evaluation with a phenotype, for RejectSamePhenotype.
+evp(a, b, p, d=(0.2, 0.2)) = Evaluation(SVector(Float64(a), Float64(b)), SVector(Float64(d[1]), Float64(d[2])), p)
+phenotypes_of(a) = [ev.phenotype for (_, ev) in QD.elites(a)]
+
+@testset "RejectSamePhenotype" begin
+    @testset "needs an archive that stores phenotypes" begin
+        @test_throws "RejectSamePhenotype compares phenotypes, but the archive stores none" pareto_archive(duplicates=QD.RejectSamePhenotype())
+        @test_throws "RejectSamePhenotype compares phenotypes" ParetoGridArchive(BiSphere(2); dims=(2, 2), reference_point=[-10.0, -10.0], duplicates=QD.RejectSamePhenotype())
+        @test_throws "RejectSamePhenotype compares phenotypes" MOME(BiSphere(2); dims=(2, 2), duplicates=QD.RejectSamePhenotype())
+        @test pareto_archive(duplicates=QD.RejectSamePhenotype(), phenotype=Vector{Int}).duplicates === QD.RejectSamePhenotype()
+        @test MOME(BiSphere(2); dims=(2, 2), duplicates=QD.RejectSamePhenotype(), phenotype=Int).archive.duplicates === QD.RejectSamePhenotype()
+    end
+
+    @testset "rejects copies and keeps different solutions that tie" begin
+        a = pareto_archive(duplicates=QD.RejectSamePhenotype(), phenotype=Vector{Int})
+        @test QD.add!(a, [1.0], evp(1, 3, [1])).status == QD.NewCell
+        # a copy: equal objectives and an equal phenotype, from another genotype and another
+        # vector object, so the comparison is by isequal and not by identity
+        @test QD.add!(a, [2.0], evp(1, 3, [1])) == QD.AddResult(QD.Rejected, 0.0)
+        @test QD.n_solutions(a) == 1 && QD.qd_score(a) == 3.0
+        # equal objectives, a different phenotype: kept, adding no hypervolume
+        @test QD.add!(a, [3.0], evp(1, 3, [2])) == QD.AddResult(QD.Improved, 0.0)
+        @test QD.n_solutions(a) == 2 && QD.qd_score(a) == 3.0
+        @test sort(phenotypes_of(a)) == [[1], [2]]
+        # a copy of the second one is rejected as well
+        @test QD.add!(a, [4.0], evp(1, 3, [2])).status == QD.Rejected
+        # a dominated solution is rejected whatever its phenotype
+        @test QD.add!(a, [5.0], evp(0.5, 3, [7])).status == QD.Rejected
+        @test QD.add!(a, [6.0], evp(1, 2.5, [1])).status == QD.Rejected
+        @test QD.n_solutions(a) == 2
+        # only ties are compared: the phenotype of a stored solution with other objectives that
+        # neither beats is offered as any other solution, as a noisy problem can give
+        @test QD.add!(a, [7.0], evp(3, 1, [1])).status == QD.Improved
+        @test QD.n_solutions(a) == 3 && QD.qd_score(a) == 5.0
+        # a solution that beats both tied ones removes both, whatever the phenotypes
+        @test QD.add!(a, [8.0], evp(1, 4, [1])).status == QD.Improved
+        @test sort([(g[1], ev.phenotype) for (g, ev) in QD.elites(a)]) == [(7.0, [1]), (8.0, [1])]
+        @test QD.qd_score(a) ≈ hypervolume([[1.0, 4.0], [3.0, 1.0]], [0.0, 0.0])
+        # the genotype and phenotype of every slot still belong together after the removals
+        b = pareto_archive(duplicates=QD.RejectSamePhenotype(), phenotype=Int, max_front=10)
+        for k in 1:6
+            QD.add!(b, [Float64(k)], evp(1, 3, k))
+        end
+        QD.add!(b, [9.0], evp(3, 1, 9))
+        @test all(Int(g[1]) == ev.phenotype for (g, ev) in QD.elites(b)) && QD.n_solutions(b) == 7
+    end
+
+    @testset "other phenotype types" begin
+        s = pareto_archive(duplicates=QD.RejectSamePhenotype(), phenotype=String)
+        QD.add!(s, [1.0], evp(1, 3, "route-a"))
+        @test QD.add!(s, [2.0], evp(1, 3, string("route-", 'a'))).status == QD.Rejected
+        @test QD.add!(s, [3.0], evp(1, 3, "route-b")).status == QD.Improved
+        t = pareto_archive(duplicates=QD.RejectSamePhenotype(), phenotype=Tuple{Int,Symbol})
+        QD.add!(t, [1.0], evp(1, 3, (1, :x)))
+        @test QD.add!(t, [2.0], evp(1, 3, (1, :x))).status == QD.Rejected
+        @test QD.add!(t, [3.0], evp(1, 3, (1, :y))).status == QD.Improved
+    end
+
+    # The failure this policy exists for: copies of a stored solution fill the slots of a
+    # front under KeepDuplicates, and a different solution that ties no longer gets in.
+    @testset "copies never take the slots of a full front, $full_front" for full_front in (QD.RejectNewcomer(), QD.ReplaceCrowded())
+        keep = pareto_archive(duplicates=QD.KeepDuplicates(), full_front=full_front, max_front=3, phenotype=Int)
+        same = pareto_archive(duplicates=QD.RejectSamePhenotype(), full_front=full_front, max_front=3, phenotype=Int)
+        for a in (keep, same)
+            QD.add!(a, [1.0], evp(1, 3, 1))
+            for k in 2:20
+                QD.add!(a, [Float64(k)], evp(1, 3, 1))     # copies of the first solution
+            end
+            QD.add!(a, [21.0], evp(1, 3, 2))                # a different solution that ties
+        end
+        @test QD.n_solutions(keep) == 3 && unique(phenotypes_of(keep)) == [1]
+        @test QD.n_solutions(same) == 2 && sort(phenotypes_of(same)) == [1, 2]
+        # the front fills with different solutions only
+        QD.add!(same, [22.0], evp(1, 3, 3))
+        @test sort(phenotypes_of(same)) == [1, 2, 3]
+        @test QD.add!(same, [23.0], evp(1, 3, 1)).status == QD.Rejected
+        @test sort(phenotypes_of(same)) == [1, 2, 3]
+    end
+
+    @testset "a copy within one batch" begin
+        a = pareto_archive(duplicates=QD.RejectSamePhenotype(), phenotype=Int)
+        evs = [evp(1, 3, 1), evp(1, 3, 1), evp(1, 3, 2), evp(1, 3, 1), evp(1, 3, 2)]
+        results = QD.add_batch!(a, [[Float64(k)] for k in 1:5], evs)
+        @test QD.n_solutions(a) == 2 && sort(phenotypes_of(a)) == [1, 2]
+        @test sort([g[1] for (g, _) in QD.elites(a)]) == [1.0, 3.0]    # the first of each
+        # results are against the archive before the batch, as documented
+        @test all(r.status == QD.NewCell for r in results)
+        # and a batch against a stored solution reports its copy as rejected
+        r = QD.add_batch!(a, [[6.0], [7.0]], [evp(1, 3, 1), evp(1, 3, 9)])
+        @test r[1].status == QD.Rejected && r[2].status == QD.Improved
+        @test sort(phenotypes_of(a)) == [1, 2, 9]
+    end
+
+    # Against a reference computed from scratch: with a front that never fills, every cell
+    # must hold exactly the distinct (objectives, phenotype) pairs that no offered solution of
+    # the cell beats, one solution for each, whatever the order of the insertions.
+    @testset "matches the reference under random insertions, batch=$batch" for batch in (false, true)
+        rng = Xoshiro(11)
+        a = pareto_archive(; dims=(2, 2), max_front=400, duplicates=QD.RejectSamePhenotype(), phenotype=Int)
+        offered = Dict{Int,Vector{Tuple{SVector{2,Float64},Int}}}()
+        xs, evs = Vector{Float64}[], Evaluation[]
+        for k in 1:1500
+            # coarse objectives and few phenotypes, so that ties and copies are frequent
+            f = SVector(round.(rand(rng, 2); digits=1)...)
+            ev = Evaluation(f, SVector(rand(rng, 2)...), rand(rng, 1:4))
+            push!(get!(offered, QD.cell_index(a, ev.descriptor), Tuple{SVector{2,Float64},Int}[]), (f, ev.phenotype))
+            if batch
+                push!(xs, [Float64(k)]); push!(evs, ev)
+                length(xs) == 25 && (QD.add_batch!(a, xs, [e for e in evs]); empty!(xs); empty!(evs))
+            else
+                QD.add!(a, [Float64(k)], ev)
+            end
+        end
+        stored = Dict{Int,Vector{Tuple{SVector{2,Float64},Int}}}()
+        for (_, ev) in QD.elites(a)
+            push!(get!(stored, QD.cell_index(a, ev.descriptor), Tuple{SVector{2,Float64},Int}[]), (ev.fitness, ev.phenotype))
+        end
+        for (i, pairs) in offered
+            reference = unique(filter(((f, _),) -> !any(((g, _),) -> all(g .>= f) && any(g .> f), pairs), pairs))
+            @test sort(stored[i]) == sort(reference)
+            @test allunique(stored[i])                                 # no copies
+        end
+        # the case the policy is for did occur: some cell holds different solutions that tie
+        @test any(length(unique(first.(v))) < length(v) for v in values(stored))
+        @test QD.n_solutions(a) == sum(length, values(stored))
+        @test QD.qd_score(a) ≈ sum(hypervolume(first.(v), [0.0, 0.0]) for v in values(stored))
+    end
+
+    # End to end: a problem whose genotypes map many-to-one to the solutions. A genotype has
+    # three entries; only the first two, rounded, make the solution, which is the phenotype;
+    # every solution has the same objectives and the same descriptor, so all of them tie in
+    # one cell. The archive should hold every distinct solution once, and no copy.
+    @testset "MOME on a many-to-one problem" begin
+        solution(x) = (round(Int, 3clamp(x[1], 0, 1)), round(Int, 3clamp(x[2], 0, 1)))   # 16 solutions
+        many = QDProblem(x -> (SVector(1.0, 1.0), SVector(0.5, 0.5), solution(x));
+                         init=rng -> rand(rng, 3), bounds=((0, 1), (0, 1)))
+        run(duplicates, max_front) = solve(many, MOME(many; dims=(1, 1), reference_point=[0.0, 0.0], max_front,
+                                                      batch_size=16, duplicates, phenotype=Tuple{Int,Int},
+                                                      variation=GaussianMutation(0.3));
+                                           budget=3_000, rng=Xoshiro(3)).archive
+        same = run(QD.RejectSamePhenotype(), 30)
+        @test allunique(phenotypes_of(same))
+        @test sort(phenotypes_of(same)) == sort(vec([(i, j) for i in 0:3, j in 0:3]))
+        # a front smaller than the number of solutions fills with different ones only
+        small = run(QD.RejectSamePhenotype(), 10)
+        @test QD.n_solutions(small) == 10 && allunique(phenotypes_of(small))
+        # under KeepDuplicates the same front fills with copies, the failure being fixed
+        keep = run(QD.KeepDuplicates(), 10)
+        @test QD.n_solutions(keep) == 10 && length(unique(phenotypes_of(keep))) < 10
+        # and RejectDuplicates keeps one solution of the 16
+        @test QD.n_solutions(run(QD.RejectDuplicates(), 30)) == 1
+    end
+end
+
 @testset "a full front replaces its most crowded solution" begin
     function full_front(ts; max_front=3)
         a = pareto_archive(; max_front, full_front=QD.ReplaceCrowded())

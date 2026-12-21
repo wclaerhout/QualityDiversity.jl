@@ -3,7 +3,7 @@
 
 Supertype of the rules that decide whether a [`ParetoGridArchive`](@ref) takes a solution
 whose objectives equal those of a solution in the front of its cell:
-[`RejectDuplicates`](@ref) and [`KeepDuplicates`](@ref).
+[`RejectDuplicates`](@ref), [`KeepDuplicates`](@ref) and [`RejectSamePhenotype`](@ref).
 """
 abstract type DuplicatePolicy end
 
@@ -13,6 +13,9 @@ abstract type DuplicatePolicy end
 Reject a solution whose objectives equal those of a solution in the front of its cell, so
 that a front holds every objective vector once. The default of [`ParetoGridArchive`](@ref).
 The MOME paper and QDax's `MOMERepertoire` keep both; see [`KeepDuplicates`](@ref).
+
+Only the objectives are compared, so a *different* solution that happens to tie in every
+objective is rejected as well; [`RejectSamePhenotype`](@ref) keeps it.
 """
 struct RejectDuplicates <: DuplicatePolicy end
 
@@ -23,8 +26,36 @@ Take a solution whose objectives equal those of a solution in the front of its c
 MOME paper and QDax's `MOMERepertoire` do: only a solution that is at least as good in every
 objective and better in one keeps it out. Different genotypes with equal objectives then all
 stay, in slots of the front that add no hypervolume.
+
+That includes copies: when several genotypes map to the same solution, as when a genotype
+holds choices the solution does not use, variation keeps producing copies of the solutions
+already stored, and they fill the front up to `max_front`. A full front then rejects, or
+under [`ReplaceCrowded`](@ref) may remove, solutions that differ. [`RejectSamePhenotype`](@ref)
+keeps the solutions that tie and refuses the copies.
 """
 struct KeepDuplicates <: DuplicatePolicy end
+
+"""
+    RejectSamePhenotype()
+
+Reject a solution whose objectives equal those of a solution in the front of its cell *and*
+whose phenotype equals that solution's phenotype, by `isequal`: a copy. A solution with equal
+objectives and a different phenotype is taken, as under [`KeepDuplicates`](@ref), so a front
+holds every pair of objective vector and phenotype once. A solution that a stored one is at
+least as good as in every objective and better in one is rejected, whatever its phenotype.
+
+The phenotype is what the problem returns as the third element of its evaluation (see
+[`Evaluation`](@ref)), so this is the policy for a problem whose genotypes map many-to-one to
+the solutions that matter: the problem returns the solution as its phenotype, and copies of
+it no longer take the slots of a front. The archive must store phenotypes; building one with
+`phenotype=Nothing` throws an `ArgumentError`. Only ties are compared: a solution with the
+phenotype of a stored one but other objectives, as a noisy problem can give, is offered to the
+front as any other solution is. In [`add_batch!`](@ref QualityDiversity.add_batch!) a copy of
+a solution earlier in the same batch is rejected when it is offered, as [`add!`](@ref
+QualityDiversity.add!) would reject it, though its reported result, which is computed against
+the archive as it was before the batch, is not `Rejected`.
+"""
+struct RejectSamePhenotype <: DuplicatePolicy end
 
 """
     FullFrontPolicy
@@ -68,6 +99,18 @@ the hypervolume of the cell, which is negative when the removed solution covered
 struct ReplaceCrowded <: FullFrontPolicy end
 
 """
+    AbstractParetoArchive{G,M,D,P}
+
+An archive that keeps a Pareto front in every cell, over `M` objectives. Subtypes differ
+only in how a descriptor is turned into a cell: [`ParetoGridArchive`](@ref) bins it on a
+fixed grid, [`UnstructuredCategoricalParetoArchive`](@ref) looks it up and creates the cell on demand.
+Everything below a cell -- the front, its hypervolume, the duplicate and full-front
+policies -- is shared, so a subtype supplies the fields of `ParetoGridArchive` from
+`duplicates` onwards and the cell lookup, and inherits the rest.
+"""
+abstract type AbstractParetoArchive{G,M,D,P} <: AbstractArchive{G,SVector{M,Float64},D,P} end
+
+"""
     ParetoGridArchive{G}(dims, bounds; reference_point, max_front=50, outside=ThrowOutside(),
                          duplicates=RejectDuplicates(), full_front=RejectNewcomer(),
                          phenotype=Nothing)
@@ -92,8 +135,9 @@ archive stores, `Nothing` for none; see [`Evaluation`](@ref).
 [`add!`](@ref QualityDiversity.add!) puts a solution into the front of its cell unless a
 solution there is at least as good in every objective and better in one; it removes the
 solutions that the new one beats in every objective. `duplicates` decides about a solution
-whose objectives equal those of a stored one: [`RejectDuplicates`](@ref) (the default) or
-[`KeepDuplicates`](@ref). `full_front` decides about a solution that beats none of a full
+whose objectives equal those of a stored one: [`RejectDuplicates`](@ref) (the default),
+[`KeepDuplicates`](@ref), or [`RejectSamePhenotype`](@ref), which rejects it only when its
+phenotype is also equal. `full_front` decides about a solution that beats none of a full
 front: [`RejectNewcomer`](@ref) (the default, as in QDax) rejects it and
 [`ReplaceCrowded`](@ref) removes the most crowded of the front and the new solution. The
 result is `NewCell` for a cell that was empty and `Improved` otherwise, and its
@@ -136,7 +180,7 @@ julia> length(archive), QualityDiversity.n_solutions(archive), qd_score(archive)
 (1, 2, 5.0)
 ```
 """
-mutable struct ParetoGridArchive{G,M,N,O<:OutsidePolicy,P,U<:DuplicatePolicy,R<:FullFrontPolicy} <: AbstractArchive{G,SVector{M,Float64},SVector{N,Float64},P}
+mutable struct ParetoGridArchive{G,M,N,O<:OutsidePolicy,P,U<:DuplicatePolicy,R<:FullFrontPolicy} <: AbstractParetoArchive{G,M,SVector{N,Float64},P}
     const dims::NTuple{N,Int}
     const lower::SVector{N,Float64}
     const upper::SVector{N,Float64}
@@ -180,6 +224,8 @@ mutable struct ParetoGridArchive{G,M,N,O<:OutsidePolicy,P,U<:DuplicatePolicy,R<:
         M >= 2 || throw(ArgumentError("the reference point has $M entries but several objectives need at least 2"))
         all(isfinite, reference_point) || throw(ArgumentError("the reference point must be finite"))
         max_front >= 1 || throw(ArgumentError("max_front must be at least 1, got $max_front"))
+        duplicates isa RejectSamePhenotype && P === Nothing &&
+            throw(ArgumentError("RejectSamePhenotype compares phenotypes, but the archive stores none; build it with phenotype set to the type of the phenotypes the problem returns"))
         ncells = prod(dims)
         slots = ncells * max_front
         return new{G,M,N,O,P,U,R}(dims, lower, upper, outside, duplicates, full_front, max_front, reference_point,
@@ -219,7 +265,7 @@ function ParetoGridArchive(prob::AbstractQDProblem; dims::Tuple, reference_point
                                        duplicates, full_front, phenotype)
 end
 
-Base.length(archive::ParetoGridArchive) = length(archive.occupied_idx)
+Base.length(archive::AbstractParetoArchive) = length(archive.occupied_idx)
 
 capacity(archive::ParetoGridArchive) = length(archive.counts)
 
@@ -229,11 +275,11 @@ capacity(archive::ParetoGridArchive) = length(archive.counts)
 Number of solutions in `archive`. For a [`ParetoGridArchive`](@ref), which keeps a front in
 every cell, it is larger than `length(archive)`, the number of occupied cells.
 """
-n_solutions(archive::ParetoGridArchive) = archive.n_solutions
+n_solutions(archive::AbstractParetoArchive) = archive.n_solutions
 
 descriptor_bounds(archive::ParetoGridArchive) = Tuple(zip(archive.lower, archive.upper))
 
-reference_point(archive::ParetoGridArchive) = archive.reference_point
+reference_point(archive::AbstractParetoArchive) = archive.reference_point
 
 """
     cell_index(archive::ParetoGridArchive, d)
@@ -253,13 +299,13 @@ weakly_dominates(a::SVector{M}, b::SVector{M}) where {M} = all(a .>= b)
 # `a` is at least as large as `b` in every objective and larger in one.
 dominates(a::SVector{M}, b::SVector{M}) where {M} = all(a .>= b) && any(a .> b)
 
-objectives(archive::ParetoGridArchive, ev::Evaluation) = objectives(archive, ev.fitness)
+objectives(archive::AbstractParetoArchive, ev::Evaluation) = objectives(archive, ev.fitness)
 
-function objectives(archive::ParetoGridArchive{G,M}, fitness) where {G,M}
-    throw(ArgumentError("the fitness of a solution must be a vector of $M objectives for a ParetoGridArchive, got a $(typeof(fitness))"))
+function objectives(archive::AbstractParetoArchive{G,M}, fitness) where {G,M}
+    throw(ArgumentError("the fitness of a solution must be a vector of $M objectives for a $(nameof(typeof(archive))), got a $(typeof(fitness))"))
 end
 
-function objectives(archive::ParetoGridArchive{G,M}, fitness::AbstractVector) where {G,M}
+function objectives(archive::AbstractParetoArchive{G,M}, fitness::AbstractVector) where {G,M}
     length(fitness) == M ||
         throw(ArgumentError("fitness has $(length(fitness)) objectives but the archive has $M"))
     f = SVector{M,Float64}(fitness)
@@ -268,10 +314,10 @@ function objectives(archive::ParetoGridArchive{G,M}, fitness::AbstractVector) wh
 end
 
 # Hypervolume of the `m` points in `scratch`, which it may reorder.
-scratch_volume(archive::ParetoGridArchive{G,2}, m) where {G} =
+scratch_volume(archive::AbstractParetoArchive{G,2}, m) where {G} =
     staircase!(archive.scratch, m, archive.reference_point)
 
-function scratch_volume(archive::ParetoGridArchive{G,M}, m) where {G,M}
+function scratch_volume(archive::AbstractParetoArchive{G,M}, m) where {G,M}
     ref = archive.reference_point
     points = archive.slices[M-1]
     n = 0
@@ -336,21 +382,25 @@ function slab_volume!(slices, n, ref, d)
     return volume
 end
 
-# A stored solution with objectives `g` keeps out a new one with objectives `f`.
-blocks(::RejectDuplicates, g, f) = weakly_dominates(g, f)
-blocks(::KeepDuplicates, g, f) = dominates(g, f)
+# The stored solution in `slot` keeps out a new one with objectives `f` and phenotype `p`.
+blocks(::RejectDuplicates, archive, slot, f, p) = weakly_dominates(archive.fitness[slot], f)
+blocks(::KeepDuplicates, archive, slot, f, p) = dominates(archive.fitness[slot], f)
+function blocks(::RejectSamePhenotype, archive, slot, f, p)
+    g = archive.fitness[slot]
+    return dominates(g, f) || (g == f && isequal(archive.phenotypes[slot], p))
+end
 
-# What adding a solution with objectives `f` to cell `i` does, without changing the
-# archive: the status and the hypervolume that the cell gains, the position in the front
-# of the solution removed to make room for it (`0` for none), and the hypervolume of the
+# What adding a solution with objectives `f` and phenotype `p` to cell `i` does, without
+# changing the archive: the status and the hypervolume that the cell gains, the position in
+# the front of the solution removed to make room for it (`0` for none), and the hypervolume of the
 # new front (`0` when rejected).
-function front_outcome(archive::ParetoGridArchive, i, f)
+function front_outcome(archive::AbstractParetoArchive, i, f, p)
     n = archive.counts[i]
     base = (i - 1) * archive.max_front
     kept = 0
     for k in 1:n
+        blocks(archive.duplicates, archive, base + k, f, p) && return AddResult(Rejected, 0.0), 0, 0.0
         g = archive.fitness[base+k]
-        blocks(archive.duplicates, g, f) && return AddResult(Rejected, 0.0), 0, 0.0
         if !dominates(f, g)
             kept += 1
             archive.scratch[kept] = g
@@ -373,7 +423,7 @@ end
 # solution.
 make_room(::RejectNewcomer, archive, m) = m
 
-function make_room(::ReplaceCrowded, archive::ParetoGridArchive, m)
+function make_room(::ReplaceCrowded, archive::AbstractParetoArchive, m)
     crowding_distances!(archive, m)
     distances = archive.crowding
     remove = m
@@ -384,7 +434,7 @@ function make_room(::ReplaceCrowded, archive::ParetoGridArchive, m)
 end
 
 # NSGA-II crowding distance of each of the `m` points in `scratch`, into `crowding`.
-function crowding_distances!(archive::ParetoGridArchive{G,M}, m) where {G,M}
+function crowding_distances!(archive::AbstractParetoArchive{G,M}, m) where {G,M}
     points, distances, order = archive.scratch, archive.crowding, archive.order
     for k in 1:m
         distances[k] = 0.0
@@ -415,7 +465,7 @@ end
 # Puts a solution that `front_outcome` accepted into cell `i`, removing the solution at
 # position `remove` of the front (none for `0`); `volume` is the hypervolume of the new
 # front, which `front_outcome` computed.
-function insert_front!(archive::ParetoGridArchive, i, x, f, descriptor, phenotype, remove, volume)
+function insert_front!(archive::AbstractParetoArchive, i, x, f, descriptor, phenotype, remove, volume)
     n = archive.counts[i]
     base = (i - 1) * archive.max_front
     kept = 0
@@ -466,7 +516,7 @@ function add!(archive::ParetoGridArchive{G,M,N,O,P}, x, ev::Evaluation) where {G
     f = objectives(archive, ev)    # throws before the archive changes
     i = cell_index(archive, ev.descriptor)
     i == 0 && return outside_result(Float64)
-    result, remove, volume = front_outcome(archive, i, f)
+    result, remove, volume = front_outcome(archive, i, f, phenotype)
     result.status == Rejected && return result
     insert_front!(archive, i, x, f, stored_descriptor(archive, ev.descriptor), phenotype, remove, volume)
     return result
@@ -483,8 +533,8 @@ is by then, so the archive afterwards is the one that adding them one at a time 
 solution that another solution of the batch beats is removed, and one reported `Rejected`
 can still enter a front in which a solution before it in the batch made room.
 """
-function add_batch!(archive::ParetoGridArchive{G,M,N,O,P}, xs::AbstractVector,
-                    evs::AbstractVector) where {G,M,N,O,P}
+function add_batch!(archive::AbstractParetoArchive{G,M,D,P}, xs::AbstractVector,
+                    evs::AbstractVector) where {G,M,D,P}
     length(xs) == length(evs) ||
         throw(ArgumentError("got $(length(xs)) solutions but $(length(evs)) evaluations"))
     Base.require_one_based_indexing(xs, evs)
@@ -497,16 +547,18 @@ function add_batch!(archive::ParetoGridArchive{G,M,N,O,P}, xs::AbstractVector,
     removes = Vector{Int}(undef, n)
     volumes = Vector{Float64}(undef, n)
     versions = Vector{Int}(undef, n)
+    phenotypes = batch_phenotypes(P, n)
     for k in 1:n
         # Both checks throw before the archive changes.
         fitness[k] = objectives(archive, evs[k])
-        stored_phenotype(P, evs[k].phenotype)
-        i = cell_index(archive, evs[k].descriptor)
+        phenotype = stored_phenotype(P, evs[k].phenotype)
+        phenotypes === nothing || (phenotypes[k] = phenotype)
+        i = cell_for!(archive, evs[k].descriptor)
         cells[k] = i
         if i == 0
             results[k] = outside_result(Float64)
         else
-            results[k], removes[k], volumes[k] = front_outcome(archive, i, fitness[k])
+            results[k], removes[k], volumes[k] = front_outcome(archive, i, fitness[k], phenotype)
             versions[k] = archive.versions[i]
         end
     end
@@ -516,12 +568,12 @@ function add_batch!(archive::ParetoGridArchive{G,M,N,O,P}, xs::AbstractVector,
         status, remove, volume = results[k].status, removes[k], volumes[k]
         if archive.versions[i] != versions[k]
             # The front changed earlier in the batch: offered by now, as `add!` would.
-            outcome, remove, volume = front_outcome(archive, i, fitness[k])
+            outcome, remove, volume = front_outcome(archive, i, fitness[k], batch_phenotype(phenotypes, k))
             status = outcome.status
         end
         status == Rejected && continue
         insert_front!(archive, i, xs[k], fitness[k], stored_descriptor(archive, evs[k].descriptor),
-                      stored_phenotype(P, evs[k].phenotype), remove, volume)
+                      batch_phenotype(phenotypes, k), remove, volume)
     end
     return results
 end
@@ -532,7 +584,7 @@ end
 `n` genotypes drawn with replacement: for each, an occupied cell uniformly and then a
 solution of its front uniformly. Throws an `ArgumentError` if the archive is empty.
 """
-function sample_elites(rng::AbstractRNG, archive::ParetoGridArchive{G}, n::Integer) where {G}
+function sample_elites(rng::AbstractRNG, archive::AbstractParetoArchive{G}, n::Integer) where {G}
     isempty(archive.occupied_idx) &&
         throw(ArgumentError("cannot sample elites from an empty archive"))
     parents = Vector{G}(undef, n)
@@ -543,7 +595,7 @@ function sample_elites(rng::AbstractRNG, archive::ParetoGridArchive{G}, n::Integ
     return parents
 end
 
-function elites(archive::ParetoGridArchive)
+function elites(archive::AbstractParetoArchive)
     L = archive.max_front
     return ((archive.genotypes[slot], Evaluation(archive.fitness[slot], archive.descriptors[slot], archive.phenotypes[slot]))
             for i in archive.occupied_idx for slot in (i-1)*L+1:(i-1)*L+archive.counts[i])
@@ -560,9 +612,9 @@ function Base.empty!(archive::ParetoGridArchive)
     return archive
 end
 
-function qd_score(archive::ParetoGridArchive; offset=0)
+function qd_score(archive::AbstractParetoArchive; offset=0)
     offset == 0 ||
-        throw(ArgumentError("the MOQD score of a ParetoGridArchive takes no offset: hypervolume is measured from the reference point"))
+        throw(ArgumentError("the MOQD score of a $(nameof(typeof(archive))) takes no offset: hypervolume is measured from the reference point"))
     return archive.volume_sum + archive.volume_sum_error
 end
 
@@ -572,7 +624,7 @@ end
 Largest hypervolume of the front of one cell. Throws an `ArgumentError` for an empty
 archive.
 """
-function max_hypervolume(archive::ParetoGridArchive)
+function max_hypervolume(archive::AbstractParetoArchive)
     isempty_archive(archive, "max_hypervolume")
     return archive.max_volume
 end
@@ -585,16 +637,16 @@ computed with [`hypervolume`](@ref): for `n` solutions, [`n_solutions`](@ref), a
 objectives it takes time of the order of `n log n` for two objectives and `n^(M-1) log n`
 for more. Zero for an empty archive.
 """
-function global_hypervolume(archive::ParetoGridArchive)
+function global_hypervolume(archive::AbstractParetoArchive)
     points = [ev.fitness for (_, ev) in elites(archive)]
     return hypervolume(points, archive.reference_point)
 end
 
-max_fitness(archive::ParetoGridArchive) =
-    throw(ArgumentError("max_fitness is not defined for a ParetoGridArchive, which has several objectives: use max_hypervolume or max_scores"))
+max_fitness(archive::AbstractParetoArchive) =
+    throw(ArgumentError("max_fitness is not defined for a $(nameof(typeof(archive))), which has several objectives: use max_hypervolume or max_scores"))
 
-mean_fitness(archive::ParetoGridArchive) =
-    throw(ArgumentError("mean_fitness is not defined for a ParetoGridArchive, which has several objectives"))
+mean_fitness(archive::AbstractParetoArchive) =
+    throw(ArgumentError("mean_fitness is not defined for a $(nameof(typeof(archive))), which has several objectives"))
 
 """
     max_scores(archive::ParetoGridArchive) -> SVector
@@ -602,7 +654,7 @@ mean_fitness(archive::ParetoGridArchive) =
 Highest value of every objective over all the solutions of the archive. Throws an
 `ArgumentError` for an empty archive.
 """
-function max_scores(archive::ParetoGridArchive{G,M}) where {G,M}
+function max_scores(archive::AbstractParetoArchive{G,M}) where {G,M}
     isempty_archive(archive, "max_scores")
     best = SVector{M,Float64}(ntuple(_ -> -Inf, Val(M)))
     for (_, ev) in elites(archive)
@@ -614,9 +666,9 @@ end
 const ParetoMetricsRecord = @NamedTuple{n_evals::Int, qd_score::Float64, coverage::Float64,
                                         max_hypervolume::Float64, n_solutions::Int}
 
-metrics_record_type(::Type{<:ParetoGridArchive}) = ParetoMetricsRecord
+metrics_record_type(::Type{<:AbstractParetoArchive}) = ParetoMetricsRecord
 
-function metrics_record(archive::ParetoGridArchive, n_evals, offset)
+function metrics_record(archive::AbstractParetoArchive, n_evals, offset)
     return (n_evals=n_evals, qd_score=qd_score(archive), coverage=Float64(coverage(archive)),
             max_hypervolume=length(archive) == 0 ? 0.0 : max_hypervolume(archive),
             n_solutions=n_solutions(archive))

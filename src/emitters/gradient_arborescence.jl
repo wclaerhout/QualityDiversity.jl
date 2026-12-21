@@ -35,19 +35,70 @@ from [`ask_gradients`](@ref QualityDiversity.ask_gradients), evaluates it with
 [`evaluate_gradient_batch`](@ref QualityDiversity.evaluate_gradient_batch), adds it to the
 archive and hands the gradients to
 [`tell_gradients!`](@ref QualityDiversity.tell_gradients!) before it calls `ask`; `tell!`
-must follow that `ask`. The emitter has the properties `iterations` and `restarts`, as a
-[`CMAEmitter`](@ref). Solutions have no bounds: a step along a gradient has no natural
+must follow that `ask`. Solutions have no bounds: a step along a gradient has no natural
 way to respect them.
+
+The emitter holds the settings and never changes. A run builds a
+[`GradientArborescenceState`](@ref) with [`init_state`](@ref QualityDiversity.init_state),
+which holds the point, the strategy and the properties `iterations` and `restarts`, as a
+[`CMAEmitterState`](@ref).
 """
-mutable struct GradientArborescenceEmitter{R<:AbstractRanker,S<:SelectionRule,T<:RestartRule,
-                                           E<:AbstractEvolutionStrategy,O<:GradientOptimizer} <: AbstractEmitter
+struct GradientArborescenceEmitter{R<:AbstractRanker,S<:SelectionRule,T<:RestartRule,
+                                   E<:AbstractEvolutionStrategy,O<:GradientOptimizer,F} <: AbstractEmitter
+    # The function that builds the strategy over the coefficients, and its arguments.
+    strategy::F
+    dim::Int
+    n_descriptors::Int
+    sigma0::Float64
+    requested_batch_size::Union{Nothing,Int}
+    # The batch size of the strategy that `strategy` builds.
+    batch_size::Int
+    optimizer::O
+    ranker::R
+    selection::S
+    restart_rule::T
+    x0::Union{Nothing,Vector{Float64}}
+    normalize::Bool
+end
+
+function GradientArborescenceEmitter(dim::Integer; n_descriptors::Integer, sigma0::Real,
+                                     optimizer::GradientOptimizer=AdamAscent(),
+                                     batch_size::Union{Nothing,Integer}=nothing, strategy=CMAES,
+                                     ranker::AbstractRanker=TwoStageImprovementRanker(),
+                                     selection::SelectionRule=FilterSelection(),
+                                     restart::RestartRule=NoImprovementRestart(),
+                                     x0::Union{Nothing,AbstractVector{<:Real}}=nothing,
+                                     normalize::Bool=true)
+    dim >= 1 || throw(ArgumentError("dim must be at least 1, got $dim"))
+    n_descriptors >= 1 || throw(ArgumentError("n_descriptors must be at least 1, got $n_descriptors"))
+    # A strategy built here checks the arguments and gives the batch size.
+    es = build_strategy(strategy, n_descriptors + 1, sigma0, batch_size, -Inf, Inf)
+    x0 === nothing || check_start(x0, dim)
+    start = x0 === nothing ? nothing : collect(Float64, x0)
+    return GradientArborescenceEmitter{typeof(ranker),typeof(selection),typeof(restart),typeof(es),
+                                       typeof(optimizer),typeof(strategy)}(
+        strategy, Int(dim), Int(n_descriptors), Float64(sigma0),
+        batch_size === nothing ? nothing : Int(batch_size), es.batch_size, optimizer, ranker,
+        selection, restart, start, normalize)
+end
+
+GradientArborescenceEmitter(x0::AbstractVector{<:Real}; kwargs...) =
+    GradientArborescenceEmitter(length(x0); x0, kwargs...)
+
+"""
+    GradientArborescenceState
+
+The state of a [`GradientArborescenceEmitter`](@ref) during one run, which
+[`init_state`](@ref QualityDiversity.init_state) builds: the solution point, the state of
+the optimizer, the gradients at the point, the evolution strategy over the coefficients,
+the ranker, and the properties `iterations` and `restarts`. The property `emitter` is the
+emitter it was built from.
+"""
+mutable struct GradientArborescenceState{C<:GradientArborescenceEmitter,E<:AbstractEvolutionStrategy,
+                                         R<:AbstractRanker} <: AbstractEmitter
+    const emitter::C
     const es::E
-    const optimizer::O
-    const ranker::R
-    const selection::S
-    const restart_rule::T
-    const x0::Union{Nothing,Vector{Float64}}
-    const normalize::Bool
+    ranker::R
     # The solution point `θ` and the state of the optimizer.
     const ascent::AscentState
     # The gradients at `θ`, one row per function, normalized if `normalize` is set.
@@ -63,104 +114,95 @@ mutable struct GradientArborescenceEmitter{R<:AbstractRanker,S<:SelectionRule,T<
     asked::Bool
 end
 
-function GradientArborescenceEmitter(dim::Integer; n_descriptors::Integer, sigma0::Real,
-                                     optimizer::GradientOptimizer=AdamAscent(),
-                                     batch_size::Union{Nothing,Integer}=nothing, strategy=CMAES,
-                                     ranker::AbstractRanker=TwoStageImprovementRanker(),
-                                     selection::SelectionRule=FilterSelection(),
-                                     restart::RestartRule=NoImprovementRestart(),
-                                     x0::Union{Nothing,AbstractVector{<:Real}}=nothing,
-                                     normalize::Bool=true)
-    dim >= 1 || throw(ArgumentError("dim must be at least 1, got $dim"))
-    n_descriptors >= 1 || throw(ArgumentError("n_descriptors must be at least 1, got $n_descriptors"))
-    sizing = batch_size === nothing ? (;) : (; batch_size)
-    es = strategy(n_descriptors + 1; sigma0, sizing..., lower=-Inf, upper=Inf)
-    es isa AbstractEvolutionStrategy ||
-        throw(ArgumentError("strategy must construct an AbstractEvolutionStrategy, got a $(typeof(es))"))
-    x0 === nothing || check_start(x0, dim)
-    start = x0 === nothing ? nothing : collect(Float64, x0)
-    own_ranker = deepcopy(ranker)
-    return GradientArborescenceEmitter{typeof(own_ranker),typeof(selection),typeof(restart),typeof(es),typeof(optimizer)}(
-        es, optimizer, own_ranker, selection, restart, start, normalize, AscentState(dim),
-        zeros(n_descriptors + 1, dim), 0, 0, false, false, false, false, false)
+function GradientArborescenceState(emitter::GradientArborescenceEmitter{R,S,T,E}) where {R,S,T,E}
+    es = build_strategy(emitter.strategy, emitter.n_descriptors + 1, emitter.sigma0,
+                        emitter.requested_batch_size, -Inf, Inf)::E
+    return GradientArborescenceState{typeof(emitter),E,R}(
+        emitter, es, emitter.ranker, AscentState(emitter.dim),
+        zeros(emitter.n_descriptors + 1, emitter.dim), 0, 0, false, false, false, false, false)
 end
 
-GradientArborescenceEmitter(x0::AbstractVector{<:Real}; kwargs...) =
-    GradientArborescenceEmitter(length(x0); x0, kwargs...)
+init_state(::AbstractRNG, emitter::GradientArborescenceEmitter, ::AbstractArchive) =
+    GradientArborescenceState(emitter)
 
-batch_size(emitter::GradientArborescenceEmitter) = emitter.es.batch_size
+batch_size(emitter::GradientArborescenceEmitter) = emitter.batch_size
+batch_size(state::GradientArborescenceState) = state.es.batch_size
 
-restarts(emitter::GradientArborescenceEmitter) = emitter.restarts
+restarts(state::GradientArborescenceState) = state.restarts
 
 uses_gradients(::GradientArborescenceEmitter) = true
+uses_gradients(::GradientArborescenceState) = true
 
-needs_start(emitter::GradientArborescenceEmitter) = !emitter.started || emitter.restart_pending
+function ask(::AbstractRNG, emitter::GradientArborescenceEmitter, ::AbstractArchive)
+    throw(ArgumentError("ask takes the state of a run, which init_state(rng, emitter, archive) builds from a GradientArborescenceEmitter"))
+end
 
-function start_search!(rng, emitter::GradientArborescenceEmitter, archive)
-    dim = length(emitter.ascent.theta)
-    x0 = emitter.x0
-    theta = !emitter.started && x0 !== nothing ? x0 : elite_start(rng, archive, dim)
-    reset_ascent!(emitter.ascent, theta)
-    reset!(emitter.es, zeros(size(emitter.jacobian, 1)))
-    reset_ranker!(rng, emitter.ranker, archive)
-    emitter.started = true
-    emitter.restart_pending = false
+needs_start(state::GradientArborescenceState) = !state.started || state.restart_pending
+
+function start_search!(rng, state::GradientArborescenceState, archive)
+    x0 = state.emitter.x0
+    theta = !state.started && x0 !== nothing ? x0 : elite_start(rng, archive, state.emitter.dim)
+    reset_ascent!(state.ascent, theta)
+    reset!(state.es, zeros(size(state.jacobian, 1)))
+    state.ranker = reset_ranker(rng, state.ranker, archive)
+    state.started = true
+    state.restart_pending = false
     return nothing
 end
 
 """
-    ask_gradients(rng, emitter::GradientArborescenceEmitter, archive) -> Vector{G}
+    ask_gradients(rng, state::GradientArborescenceState, archive) -> Vector{G}
 
 The solution point `θ`, as a batch of one. The first call, and the first after a restart,
 starts a new search from `x0` or a random elite of `archive`.
 """
-function ask_gradients(rng::AbstractRNG, emitter::GradientArborescenceEmitter, archive::AbstractArchive{G}) where {G}
-    emitter.asked &&
+function ask_gradients(rng::AbstractRNG, state::GradientArborescenceState, archive::AbstractArchive{G}) where {G}
+    state.asked &&
         throw(ArgumentError("tell! must follow the ask that returned the last batch before the next round starts"))
-    needs_start(emitter) && start_search!(rng, emitter, archive)
-    emitter.gradients_asked = true
-    emitter.gradients_told = false
+    needs_start(state) && start_search!(rng, state, archive)
+    state.gradients_asked = true
+    state.gradients_told = false
     point = Vector{G}(undef, 1)
-    point[1] = convert(G, copy(emitter.ascent.theta))
+    point[1] = convert(G, copy(state.ascent.theta))
     return point
 end
 
 """
-    tell_gradients!(emitter::GradientArborescenceEmitter, xs, evs, jacobians, results)
+    tell_gradients!(state::GradientArborescenceState, xs, evs, jacobians, results)
 
 Keep the gradients at the solution point that the last
 [`ask_gradients`](@ref QualityDiversity.ask_gradients) returned, normalized unless the
 emitter was built with `normalize=false`.
 """
-function tell_gradients!(emitter::GradientArborescenceEmitter, xs, evs, jacobians, results)
-    emitter.gradients_asked ||
+function tell_gradients!(state::GradientArborescenceState, xs, evs, jacobians, results)
+    state.gradients_asked ||
         throw(ArgumentError("tell_gradients! needs the gradients at the point that the last ask_gradients returned, but none was asked for"))
     length(jacobians) == 1 ||
         throw(ArgumentError("expected the gradients of one point but got $(length(jacobians))"))
     jacobian = only(jacobians)
-    size(jacobian) == size(emitter.jacobian) ||
-        throw(ArgumentError("the Jacobian is $(join(size(jacobian), "×")) but the emitter expects $(join(size(emitter.jacobian), "×")): one row for the fitness and one per descriptor dimension, one column per entry of the solution"))
-    copyto!(emitter.jacobian, jacobian)
-    emitter.normalize && normalize_rows!(emitter.jacobian)
-    emitter.gradients_asked = false
-    emitter.gradients_told = true
+    size(jacobian) == size(state.jacobian) ||
+        throw(ArgumentError("the Jacobian is $(join(size(jacobian), "×")) but the emitter expects $(join(size(state.jacobian), "×")): one row for the fitness and one per descriptor dimension, one column per entry of the solution"))
+    copyto!(state.jacobian, jacobian)
+    state.emitter.normalize && normalize_rows!(state.jacobian)
+    state.gradients_asked = false
+    state.gradients_told = true
     return nothing
 end
 
 """
-    ask(rng, emitter::GradientArborescenceEmitter, archive) -> Vector{G}
+    ask(rng, state::GradientArborescenceState, archive) -> Vector{G}
 
 The branches of the gradient arborescence at the solution point, one per coefficient
 vector drawn from the search distribution.
 """
-function ask(rng::AbstractRNG, emitter::GradientArborescenceEmitter, archive::AbstractArchive{G}) where {G}
-    emitter.gradients_told && !emitter.asked ||
+function ask(rng::AbstractRNG, state::GradientArborescenceState, archive::AbstractArchive{G}) where {G}
+    state.gradients_told && !state.asked ||
         throw(ArgumentError("a GradientArborescenceEmitter asks for its candidates after ask_gradients and tell_gradients!, once per round"))
-    es = emitter.es
+    es = state.es
     sample!(rng, es)
-    emitter.asked = true
-    theta = emitter.ascent.theta
-    gradients = transpose(emitter.jacobian)
+    state.asked = true
+    theta = state.ascent.theta
+    gradients = transpose(state.jacobian)
     xs = Vector{G}(undef, es.batch_size)
     for k in 1:es.batch_size
         branch = copy(theta)
@@ -171,24 +213,24 @@ function ask(rng::AbstractRNG, emitter::GradientArborescenceEmitter, archive::Ab
 end
 
 """
-    tell!(emitter::GradientArborescenceEmitter, xs, evs, results)
+    tell!(state::GradientArborescenceState, xs, evs, results)
 
 Rank the batch that the last `ask` returned, move the distribution of the coefficients and
 the solution point, and schedule a restart if the restart rule or the evolution strategy
 asks for one.
 """
-function tell!(emitter::GradientArborescenceEmitter, xs, evs, results)
-    emitter.asked ||
+function tell!(state::GradientArborescenceState, xs, evs, results)
+    state.asked ||
         throw(ArgumentError("tell! needs the results of the batch that the last ask returned, but nothing was asked since the last tell!"))
-    es = emitter.es
+    es = state.es
     (length(xs) == es.batch_size && length(evs) == es.batch_size && length(results) == es.batch_size) ||
         throw(ArgumentError("expected $(es.batch_size) solutions, evaluations and results but got $(length(xs)), $(length(evs)) and $(length(results))"))
-    emitter.asked = false
-    emitter.gradients_told = false
-    emitter.iterations += 1
+    state.asked = false
+    state.gradients_told = false
+    state.iterations += 1
     added = count(r -> r.status != Rejected, results)
-    order, keys = rank(emitter.ranker, evs, results)
-    parents = parent_count(emitter.selection, added, es.batch_size)
+    order, keys = rank(state.ranker, evs, results)
+    parents = parent_count(state.emitter.selection, added, es.batch_size)
     # The step is taken from the coefficients of this batch, before the strategy moves on.
     if parents > 0
         weights = recombination_weights(parents)
@@ -196,12 +238,12 @@ function tell!(emitter::GradientArborescenceEmitter, xs, evs, results)
         for (w, k) in zip(weights, view(order, 1:parents))
             coefficients .+= w .* view(es.x, :, k)
         end
-        ascend!(emitter.ascent, emitter.optimizer, transpose(emitter.jacobian) * coefficients)
+        ascend!(state.ascent, state.emitter.optimizer, transpose(state.jacobian) * coefficients)
     end
     update!(es, order, parents)
-    if should_stop(es, keys) || restart_due(emitter.restart_rule, emitter.iterations, added)
-        emitter.restart_pending = true
-        emitter.restarts += 1
+    if should_stop(es, keys) || restart_due(state.emitter.restart_rule, state.iterations, added)
+        state.restart_pending = true
+        state.restarts += 1
     end
     return nothing
 end

@@ -84,6 +84,11 @@ A crossover defines `vary(rng, op, p1, p2)` and
 genotype type, so that the archive is concretely typed:
 `MAPElites(prob; dims, genotype=String, variation=LetterMutation())`.
 
+When `vary` itself is slow, for example when it calls an external tool, a
+[`ParallelVariationEmitter`](@ref) makes the children of a batch in parallel tasks:
+`MAPElites(prob; dims, variation=op, emitter=ParallelVariationEmitter)`. Its `vary` must
+then be safe to call from several tasks at once.
+
 ## An emitter
 
 An emitter defines [`ask`](@ref QualityDiversity.ask), which returns a batch of
@@ -120,8 +125,51 @@ against an archive that holds a few solutions. The batch must be a `Vector` of t
 archive's genotype type, and `ask` must be inferrable, which the `G[...]`
 comprehension above ensures.
 
-An emitter with state is a `mutable struct`, or holds mutable fields; `init` copies
-the emitters, so a run never changes the algorithm it was given.
+An emitter in an algorithm holds settings, which a run never changes or copies, so an
+emitter or a variation may hold a resource outside Julia, such as a running engine or a
+connection, and large data. An emitter that learns during a run keeps what it learns
+in a separate state: a type for the state, which keeps the emitter for its settings, and
+[`init_state`](@ref QualityDiversity.init_state), which `init` calls to build a fresh one
+for every run. The loop then calls `ask` and `tell!` on the state. This one adapts its
+mutation step to the share of children that the archive accepts:
+
+```@example extending
+"Gaussian mutation whose step grows when many children enter the archive."
+struct AdaptiveEmitter <: AbstractEmitter
+    sigma0::Float64
+    batch_size::Int
+end
+
+mutable struct AdaptiveState <: AbstractEmitter
+    const emitter::AdaptiveEmitter
+    sigma::Float64
+end
+
+QualityDiversity.init_state(rng::AbstractRNG, e::AdaptiveEmitter, archive::AbstractArchive) =
+    AdaptiveState(e, e.sigma0)
+QualityDiversity.batch_size(e::AdaptiveEmitter) = e.batch_size
+QualityDiversity.batch_size(s::AdaptiveState) = s.emitter.batch_size
+
+function QualityDiversity.ask(rng::AbstractRNG, s::AdaptiveState, archive::AbstractArchive{G}) where {G}
+    parents = QualityDiversity.sample_elites(rng, archive, s.emitter.batch_size)
+    return G[QualityDiversity.vary(rng, GaussianMutation(s.sigma), x) for x in parents]
+end
+
+function QualityDiversity.tell!(s::AdaptiveState, xs, evs, results)
+    accepted = count(r -> r.status != QualityDiversity.Rejected, results) / length(results)
+    s.sigma *= accepted > 1/5 ? 1.2 : 0.85
+    return nothing
+end
+
+alg = QDAlgorithm(archive, (AdaptiveEmitter(0.05, 20),))
+state = init(prob, alg; budget=5_000, rng=Xoshiro(1))
+solve!(state)
+state.emitters[1].sigma
+```
+
+An emitter without state is its own state and needs no `init_state`, as above. One
+that is a `mutable struct` without `init_state` is refused, since its changes would
+carry over into the next run.
 
 ## An archive
 
@@ -141,6 +189,13 @@ metrics, and differ only in `cell_index`. Read the source of
 [`GridArchive`](@ref) for a small example, and check the result with
 [`test_archive`](@ref QualityDiversity.Testing.test_archive), which also checks that
 `cell_index` and `add!` do not allocate.
+
+[`init`](@ref) copies the archive with `deepcopy`, so that a run never changes the
+archive of the algorithm and every run starts from it. An archive that holds a resource
+outside Julia, such as an open file, a database connection or a Python object, would get
+a copy that is not connected to it; it shares the resource instead with
+`Base.deepcopy_internal(r::MyResource, ::IdDict) = r`, as described under
+[`AbstractArchive`](@ref).
 
 ## Checking conformance in your tests
 

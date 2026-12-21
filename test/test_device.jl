@@ -9,6 +9,16 @@ const KAExt = Base.get_extension(QualityDiversity, :QualityDiversityKernelAbstra
 
 isdefined(@__MODULE__, :GPUExample) || include(joinpath(@__DIR__, "..", "examples", "gpu_evaluation.jl"))
 
+# The sum of squares as a loop: problems evaluated in a kernel cannot call `sum`, whose
+# pairwise reduction is recursive and which OpenCL backends refuse to compile.
+function sumsq(x)
+    total = zero(eltype(x))
+    for xi in x
+        total += xi^2
+    end
+    return total
+end
+
 # The elites of an archive by cell, to compare a device archive with a host one.
 elites_by_cell(host, archive) = Dict(QD.cell_index(host, ev.descriptor) => (x, ev) for (x, ev) in QD.elites(archive))
 
@@ -112,7 +122,7 @@ end
     # just below a cell boundary at 0.5, which rounding to Float32 would reach (#47)
     edge = 0.499999999
     @test Float32(edge) == 0.5f0
-    prob = QDProblem(x -> (-sum(abs2, x), (edge, 0.5)); init=rng -> rand(rng, Float32, 3), bounds=((0, 1), (0, 1)))
+    prob = QDProblem(x -> (-sumsq(x), (edge, 0.5)); init=rng -> rand(rng, Float32, 3), bounds=((0, 1), (0, 1)))
     X = JLArray(rand(Xoshiro(3), Float32, 3, 4))
     evs = QD.evaluate_batch(prob, QD.DeviceBatch(X))
     @test evs.descriptors isa JLArray{Float64}
@@ -178,7 +188,7 @@ end
     @test_throws "the kernels of the device archives need KernelAbstractions.jl" QD.device_add_batch!(nothing, nothing, nothing, nothing)
     @test_throws "the kernels of the device archives need KernelAbstractions.jl" QD.device_evaluate!(nothing, nothing, nothing, nothing)
     @test_throws "the kernels of the device archives need KernelAbstractions.jl" QD.device_vary!(nothing, nothing, nothing, nothing)
-    @test_throws "a BanditScheduler collects the batches of its emitters in a Vector and cannot run on a DeviceCellArchive" QD.ask(Xoshiro(1), BanditScheduler((VariationEmitter(GaussianMutation(0.1); batch_size=2),); n_active=1), dev)
+    @test_throws "a BanditScheduler collects the batches of its emitters in a Vector and cannot run on a DeviceCellArchive" QD.ask(Xoshiro(1), run_state(BanditScheduler((VariationEmitter(GaussianMutation(0.1); batch_size=2),); n_active=1), dev), dev)
 end
 
 @testset "conformance" begin
@@ -242,7 +252,11 @@ end
         X = 4 .* randn(rng, 6, 40)
         evs = QD.evaluate_batch(prob, QD.DeviceBatch(X))
         @test evs isa QD.EvaluationBatch{2,Float64}
-        @test collect(evs) == [QD.evaluate(prob, x) for x in eachcol(X)]
+        host = [QD.evaluate(prob, x) for x in eachcol(X)]
+        # the descriptors, which choose the cell, are exact; a device compiler may fuse
+        # operations of the fitness differently and change its last bit
+        @test [ev.descriptor for ev in evs] == [ev.descriptor for ev in host]
+        @test [ev.fitness for ev in evs] ≈ [ev.fitness for ev in host] rtol = 1e-12
         @test QD.evaluate_batch(Xoshiro(1), prob, QD.DeviceBatch(X)) == evs
     end
     # the benchmarks compute in Float32 on a device, and in Float64 in `evaluate`
@@ -256,23 +270,23 @@ end
         @test Array(evs.fitness) ≈ [ev.fitness for ev in host] rtol = 1e-5
         @test Array(evs.descriptors) ≈ reduce(hcat, [ev.descriptor for ev in host]) rtol = 1e-5
     end
-    f32 = QDProblem(x -> (-sum(abs2, x), (x[1], x[2])); init=rng -> rand(rng, Float32, 3), bounds=((0, 1), (0, 1)))
+    f32 = QDProblem(x -> (-sumsq(x), (x[1], x[2])); init=rng -> rand(rng, Float32, 3), bounds=((0, 1), (0, 1)))
     X = rand(rng, Float32, 3, 10)
     evs = QD.evaluate_batch(f32, QD.DeviceBatch(JLArray(X)))
     @test evs.fitness isa JLArray{Float32}
-    @test Array(evs.fitness) == [-sum(abs2, x) for x in eachcol(X)]
+    @test Array(evs.fitness) == [-sumsq(x) for x in eachcol(X)]
     @test Array(evs.descriptors) == X[1:2, :]
     @test isempty(QD.evaluate_batch(f32, QD.DeviceBatch(zeros(Float32, 3, 0))))
     # a phenotype goes through the kernel and is left out of the batch, which stores none
-    labelled = QDProblem(x -> (-sum(abs2, x), (x[1], x[2]), :ring); init=rng -> rand(rng, 3), bounds=((0, 1), (0, 1)))
+    labelled = QDProblem(x -> (-sumsq(x), (x[1], x[2]), :ring); init=rng -> rand(rng, 3), bounds=((0, 1), (0, 1)))
     X = rand(rng, 3, 4)
     evs = QD.evaluate_batch(labelled, QD.DeviceBatch(X))
     @test evs isa QD.EvaluationBatch{2,Float64}
-    @test collect(evs) == [Evaluation(-sum(abs2, x), SVector(x[1], x[2])) for x in eachcol(X)]
+    @test collect(evs) == [Evaluation(-sumsq(x), SVector(x[1], x[2])) for x in eachcol(X)]
 
-    wrong = QDProblem(x -> (-sum(abs2, x), (x[1], x[2], x[3])); init=rng -> rand(rng, 3), bounds=((0, 1), (0, 1)))
+    wrong = QDProblem(x -> (-sumsq(x), (x[1], x[2], x[3])); init=rng -> rand(rng, 3), bounds=((0, 1), (0, 1)))
     @test_throws "the descriptor of QDProblem has 3 dimensions but its bounds have 2" QD.evaluate_batch(wrong, QD.DeviceBatch(rand(3, 2)))
-    vector = QDProblem(x -> (-sum(abs2, x), x[1:2]); init=rng -> rand(rng, 3), bounds=((0, 1), (0, 1)))
+    vector = QDProblem(x -> (-sumsq(x), x[1:2]); init=rng -> rand(rng, 3), bounds=((0, 1), (0, 1)))
     @test_throws "it must be a tuple or an SVector" QD.evaluate_batch(vector, QD.DeviceBatch(rand(3, 2)))
     multi = QDProblem(x -> ([x[1], x[2]], (x[1], x[2])); init=rng -> rand(rng, 3), bounds=((0, 1), (0, 1)))
     @test_throws "not an Evaluation with a real fitness; define QualityDiversity.evaluate_batch(prob::QDProblem, xs::DeviceBatch)" QD.evaluate_batch(multi, QD.DeviceBatch(rand(3, 2)))
@@ -284,6 +298,8 @@ end
     alg = MAPElites(prob; dims=(10, 10), batch_size=200, variation=GaussianMutation(0.5), device=Array)
     @test alg.archive isa DeviceGridArchive{Float64,Float64}
     @test alg.emitters[1] isa QD.DeviceVariationEmitter
+    @test_throws "makes its children with a DeviceVariationEmitter, so emitter=ParallelVariationEmitter does not apply" MAPElites(
+        prob; dims=(10, 10), device=Array, emitter=ParallelVariationEmitter)
     result = solve(prob, alg; budget=6_000, rng=Xoshiro(1))
     @test result.n_evals == 6_000
     @test result.archive isa DeviceGridArchive
@@ -304,7 +320,7 @@ end
     @test abs(coverage(result.archive) - coverage(cpu.archive)) < 0.1
 
     # JLArrays refuse scalar indexing, so the whole loop runs as kernels and copies
-    f32 = QDProblem(x -> (-sum(abs2, x), (clamp(x[1], -1f0, 1f0), clamp(x[2], -1f0, 1f0)));
+    f32 = QDProblem(x -> (-sumsq(x), (clamp(x[1], -1f0, 1f0), clamp(x[2], -1f0, 1f0)));
                     init=rng -> 2 .* rand(rng, Float32, 4) .- 1, bounds=((-1, 1), (-1, 1)))
     for op in (GaussianMutation(0.1f0), IsoLineVariation(0.01f0, 0.2f0))
         jl = MAPElites(f32; dims=(8, 8), batch_size=64, variation=op, device=JLArray,
@@ -445,35 +461,36 @@ end
 
 @testset "DeviceCMAEmitter" begin
     prob = Rastrigin(6)
-    emitter = QD.DeviceCMAEmitter(6; n_emitters=4, sigma0=0.5)
-    @test QD.batch_size(emitter) == 4 * QD.batch_size(emitter.searches[1])
-    @test length(emitter.searches) == 4
-    # every search keeps its own copy of a ranker with state
-    directed = QD.DeviceCMAEmitter(6; n_emitters=2, sigma0=0.5, ranker=QD.TwoStageRandomDirectionRanker())
-    @test directed.searches[1].ranker !== directed.searches[2].ranker
-    @test_throws "n_emitters must be at least 1, got 0" QD.DeviceCMAEmitter(6; n_emitters=0, sigma0=0.5)
-
     archive = DeviceGridArchive(prob; dims=(10, 10), device=Array)
     xs = [QD.random_solution(Xoshiro(k), prob) for k in 1:30]
     QD.add_batch!(archive, xs, [QD.evaluate(prob, x) for x in xs])
+
+    settings = QD.DeviceCMAEmitter(6; n_emitters=4, sigma0=0.5)
+    @test !ismutable(settings) && QD.batch_size(settings) == 4 * QD.batch_size(settings.search)
+    emitter = run_state(settings, archive)
+    @test emitter isa QD.DeviceCMAEmitterState && emitter.emitter === settings
+    @test QD.batch_size(emitter) == QD.batch_size(settings) && length(emitter.searches) == 4
+    @test allunique(objectid(s.es) for s in emitter.searches)
+    @test_throws "ask takes the state of a run, which init_state(rng, emitter, archive) builds from a DeviceCMAEmitter" QD.ask(Xoshiro(1), settings, archive)
+    @test_throws "n_emitters must be at least 1, got 0" QD.DeviceCMAEmitter(6; n_emitters=0, sigma0=0.5)
     test_emitter(QD.DeviceCMAEmitter(6; n_emitters=3, sigma0=0.5), deepcopy(archive), prob)
 
     # the searches start from x0, or from elites of the archive
     near = QD.DeviceCMAEmitter(6; n_emitters=3, sigma0=1e-6, x0=fill(0.25, 6))
-    batch = QD.ask(Xoshiro(1), near, archive)
+    batch = QD.ask(Xoshiro(1), run_state(near, archive), archive)
     @test batch isa QD.DeviceBatch{Float64}
     @test all(x -> maximum(abs, x .- 0.25) < 1e-4, batch)
     elite_set = [x for (x, _) in QD.elites(archive)]
-    from_elites = QD.DeviceCMAEmitter(6; n_emitters=5, sigma0=1e-6)
+    from_elites = run_state(QD.DeviceCMAEmitter(6; n_emitters=5, sigma0=1e-6), archive)
     @test all(x -> any(e -> maximum(abs, x - e) < 1e-4, elite_set), QD.ask(Xoshiro(2), from_elites, archive))
-    @test collect(QD.ask(Xoshiro(3), deepcopy(near), archive)) == collect(QD.ask(Xoshiro(3), deepcopy(near), archive))
+    @test collect(QD.ask(Xoshiro(3), run_state(near, archive), archive)) == collect(QD.ask(Xoshiro(3), run_state(near, archive), archive))
 
-    @test_throws "tell! needs the results of the batch that the last ask returned" QD.tell!(QD.DeviceCMAEmitter(6; n_emitters=2, sigma0=0.5), [], [], [])
-    asked = deepcopy(near)
+    @test_throws "tell! needs the results of the batch that the last ask returned" QD.tell!(run_state(QD.DeviceCMAEmitter(6; n_emitters=2, sigma0=0.5), archive), [], [], [])
+    asked = run_state(near, archive)
     b = QD.ask(Xoshiro(1), asked, archive)
     @test_throws "expected 27 solutions, evaluations and results but got 2, 2 and 2" QD.tell!(asked, b[1:2], b[1:2], b[1:2])
-    @test_throws "a DeviceCMAEmitter adds its candidates to a device archive such as a DeviceGridArchive, not a GridArchive" QD.ask(Xoshiro(1), near, GridArchive(prob; dims=(2, 2)))
-    @test_throws "the solutions of the archive have 6 entries but the emitter has dimension 4" QD.ask(Xoshiro(1), QD.DeviceCMAEmitter(4; n_emitters=2, sigma0=0.5), archive)
+    @test_throws "a DeviceCMAEmitter adds its candidates to a device archive such as a DeviceGridArchive, not a GridArchive" QD.ask(Xoshiro(1), run_state(near, archive), GridArchive(prob; dims=(2, 2)))
+    @test_throws "the solutions of the archive have 6 entries but the emitter has dimension 4" QD.ask(Xoshiro(1), run_state(QD.DeviceCMAEmitter(4; n_emitters=2, sigma0=0.5), archive), archive)
 
     # CMA-ME on a device: reproducible, with restarts, close to the host in quality
     alg = CMAME(prob; dims=(10, 10), sigma0=0.5, n_emitters=8, device=Array)

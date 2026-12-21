@@ -107,15 +107,16 @@ using QualityDiversity
 
 function rastrigin(x::AbstractVector{T}) where {T<:AbstractFloat}
     limit = T(5.12)                          # 5.12 alone is a Float64
+    h = length(x) ÷ 2
     total = zero(T)
-    for xi in x
+    first_half = zero(T)
+    second_half = zero(T)
+    for (i, xi) in enumerate(x)
+        i <= h ? (first_half += xi) : (second_half += xi)
         xi = clamp(xi, -limit, limit)
         total += xi^2 - 10 * cospi(2 * xi)   # integers keep the type T
     end
-    h = length(x) ÷ 2
-    first_half = sum(view(x, 1:h)) / h
-    second_half = sum(view(x, h+1:length(x))) / (length(x) - h)
-    return -(10 * length(x) + total), (first_half, second_half)
+    return -(10 * length(x) + total), (first_half / h, second_half / (length(x) - h))
 end
 
 prob = QDProblem(rastrigin; init=rng -> 10 .* rand(rng, Float32, 20) .- 5,
@@ -124,6 +125,10 @@ prob = QDProblem(rastrigin; init=rng -> 10 .* rand(rng, Float32, 20) .- 5,
 
 Integers, `zero(T)`, `one(T)`, `T(...)` and `Float32` literals such as `5.12f0` keep the
 type; `Float64` literals and `Float64(...)` do not.
+
+The sums are loops because the function runs in a kernel: `sum` over an array reduces
+pairwise by recursion, which OpenCL-based backends (such as the CPU backend of
+KernelAbstractions 0.10) refuse to compile.
 
 Check the precision on the CPU before running on a GPU: one `Float32` solution must give
 a `Float32` fitness.

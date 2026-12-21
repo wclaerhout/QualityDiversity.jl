@@ -17,9 +17,10 @@ end
     QDState
 
 State of a running algorithm, created by `init(prob, alg; ...)`. It holds the
-problem, working copies of the algorithm's archive and emitters, the random
-number generator, the number of evaluations so far, and `history`, a vector
-with the metrics of the result archive after initialization and after every step.
+problem, a working copy of the algorithm's archive, the state of every emitter (see
+[`init_state`](@ref QualityDiversity.init_state)), the random number generator, the number
+of evaluations so far, and `history`, a vector with the metrics of the result archive after
+initialization and after every step.
 
 Fields are read with `state.archive`, `state.n_evals`, `state.history`, and so
 on.
@@ -79,9 +80,15 @@ end
     init(prob, alg::QDAlgorithm; budget, rng=Random.default_rng(), callback=nothing,
          init_size=<sum of the emitters' batch sizes>) -> QDState
 
-Prepare a run. The archive and emitters of `alg` are copied, so `alg` is not
-modified, and the copy is filled with `init_size` solutions from
-[`random_solution`](@ref QualityDiversity.random_solution).
+Prepare a run. The archive of `alg` is copied with `deepcopy` and the copy filled with
+`init_size` solutions from [`random_solution`](@ref QualityDiversity.random_solution).
+Then every emitter builds the state of the run with
+[`init_state`](@ref QualityDiversity.init_state), in order. `alg` is not modified, so
+every run of `alg` starts from its archive as it is, elites included. Its emitters are not
+copied: a variation or an emitter that holds a resource outside Julia, such as a process
+or a connection, keeps it, and every run of `alg` uses the same one. An archive that holds
+such a resource gets a copy of it, unless the resource's type has the `deepcopy` method
+described under [`AbstractArchive`](@ref).
 
 `budget` is the number of evaluations, including the initial ones. A problem that
 evaluates a solution several times, such as [`Sampled`](@ref), counts every one. A run stops
@@ -104,11 +111,12 @@ function CommonSolve.init(prob::AbstractQDProblem, alg::QDAlgorithm;
     check_gradient_pairing(prob, alg)
     archive = deepcopy(alg.archive)
     history = metrics_record_type(typeof(result_archive(archive)))[]
-    state = QDState(prob, archive, deepcopy(alg.emitters), rng, Int(budget), callback, 0, history)
-    xs = initial_batch(state.archive, initial_solutions(rng, prob, state.archive, init_size))
-    evaluate_and_add!(state, xs)
-    length(state.archive) > 0 ||
+    xs = initial_batch(archive, initial_solutions(rng, prob, archive, init_size))
+    evaluate_and_add!(rng, prob, archive, xs)
+    length(archive) > 0 ||
         throw(ArgumentError("none of the $init_size initial solutions entered the archive; check that their descriptors lie inside its bounds (an archive with RejectOutside() discards the ones outside)"))
+    emitters = map(emitter -> init_state(rng, emitter, archive), alg.emitters)
+    state = QDState(prob, archive, emitters, rng, Int(budget), callback, evaluation_count(prob, xs), history)
     record_metrics!(state)
     notify!(state.callback, state)
     return state
@@ -186,31 +194,42 @@ end
 # evaluated where later batches are.
 initial_batch(archive, xs) = xs
 
-evaluate_and_add!(state::QDState, xs) = evaluate_and_add!(state, state.archive, xs)
+# The evaluations that a batch costs.
+evaluation_count(prob, xs) = length(xs) * evaluations_per_solution(prob)
 
-function evaluate_and_add!(state::QDState, ::AbstractArchive, xs)
-    evs = evaluate_batch(state.rng, state.problem, xs)
-    results = add_batch!(state.archive, xs, evs)
-    state.n_evals += length(xs) * evaluations_per_solution(state.problem)
+function evaluate_and_add!(state::QDState, xs)
+    evs, results = evaluate_and_add!(state.rng, state.problem, state.archive, xs)
+    state.n_evals += evaluation_count(state.problem, xs)
+    return evs, results
+end
+
+function evaluate_and_add!(rng, prob, archive::AbstractArchive, xs)
+    evs = evaluate_batch(rng, prob, xs)
+    results = add_batch!(archive, xs, evs)
     return evs, results
 end
 
 # A `GradientArchive` keeps the gradients of its elites, so every solution of the run is
 # evaluated with them.
-function evaluate_and_add!(state::QDState, ::GradientArchive, xs)
-    evs, _, results = evaluate_gradients_and_add!(state, xs)
+function evaluate_and_add!(rng, prob, archive::GradientArchive, xs)
+    evs, _, results = evaluate_gradients_and_add!(prob, archive, xs)
     return evs, results
 end
 
 function evaluate_gradients_and_add!(state::QDState, xs)
-    evs, jacobians = evaluate_gradient_batch(state.problem, xs)
+    out = evaluate_gradients_and_add!(state.problem, state.archive, xs)
+    state.n_evals += evaluation_count(state.problem, xs)
+    return out
+end
+
+function evaluate_gradients_and_add!(prob, archive, xs)
+    evs, jacobians = evaluate_gradient_batch(prob, xs)
     length(evs) == length(jacobians) == length(xs) ||
         throw(ArgumentError("evaluate_gradient_batch returned $(length(evs)) evaluations and $(length(jacobians)) Jacobians for $(length(xs)) solutions"))
     for (x, ev, jacobian) in zip(xs, evs, jacobians)
         check_jacobian(jacobian, length(ev.descriptor), length(x))
     end
-    results = add_evaluated!(state.archive, xs, evs, jacobians)
-    state.n_evals += length(xs) * evaluations_per_solution(state.problem)
+    results = add_evaluated!(archive, xs, evs, jacobians)
     return evs, jacobians, results
 end
 
@@ -226,8 +245,8 @@ notify!(callback, state) = (callback(state); nothing)
 """
     step!(state::QDState)
 
-One round: for each emitter in turn, ask for candidates, evaluate them, add
-them to the archive, and tell the emitter the outcome. Then record the
+One round: for each emitter in turn, ask its state for candidates, evaluate them, add
+them to the archive, and tell the state the outcome. Then record the
 metrics and call the callback. An emitter that needs gradients first gets the
 points it asks for with [`ask_gradients`](@ref QualityDiversity.ask_gradients)
 evaluated with their gradients and added to the archive.

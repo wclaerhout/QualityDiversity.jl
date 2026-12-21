@@ -24,6 +24,7 @@ libraries on the same inputs (`test/reference`; see [Verification](verification.
 | [`SpreadArchive`](@ref) | — | `MELSRepertoire` |
 | [`ParetoGridArchive`](@ref) | — | `MOMERepertoire` |
 | [`VariationEmitter`](@ref) | `GaussianEmitter`, `IsoLineEmitter` | `MixingEmitter` |
+| [`ParallelVariationEmitter`](@ref) | — | — |
 | [`CMAEmitter`](@ref) | `EvolutionStrategyEmitter` | `CMAEmitter` and its subclasses |
 | [`BanditScheduler`](@ref) | `BanditScheduler` | — |
 | [`CMAES`](@ref QualityDiversity.CMAES), [`SepCMAES`](@ref QualityDiversity.SepCMAES), [`LMMAES`](@ref QualityDiversity.LMMAES), [`OpenAIES`](@ref QualityDiversity.OpenAIES) | `CMAEvolutionStrategy`, `SeparableCMAEvolutionStrategy`, `LMMAEvolutionStrategy`, `OpenAIEvolutionStrategy` | `CMAES` |

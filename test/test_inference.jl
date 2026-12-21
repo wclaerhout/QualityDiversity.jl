@@ -160,7 +160,8 @@ end
     prob = Rastrigin(4)
     archive = GridArchive(prob; dims=(5, 5))
     emitters = (VariationEmitter(GaussianMutation(0.1); batch_size=4),
-                VariationEmitter(GaussianMutation(1.0); batch_size=3))
+                VariationEmitter(GaussianMutation(1.0); batch_size=3),
+                ParallelVariationEmitter(UniformCrossover(); batch_size=3))
     state = init(prob, QDAlgorithm(archive, emitters); budget=100, rng=Xoshiro(1))
     @inferred step!(state)
 end

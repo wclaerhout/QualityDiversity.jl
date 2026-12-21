@@ -24,11 +24,13 @@ using .GPUExample: GPURastrigin, backend
     # the CPU evaluation of the same type agrees with the device batch
     @test all(isapprox(ev.fitness, QD.evaluate(prob, x).fitness; rtol=1e-5) for (x, ev) in zip(xs, evs))
 
-    # sizes of the batch
-    @test QD.evaluate_batch(prob, xs[1:1]) == evs[1:1]
+    # sizes of the batch; the device may round differently for another batch size
+    same(a, b) = length(a) == length(b) &&
+                 all(isapprox(u.fitness, v.fitness; rtol=1e-5) && isapprox(u.descriptor, v.descriptor; rtol=1e-5) for (u, v) in zip(a, b))
+    @test same(QD.evaluate_batch(prob, xs[1:1]), evs[1:1])
     @test QD.evaluate_batch(prob, empty(xs)) == Evaluation{Float32,SVector{2,Float64},Nothing}[]
     # Float64 genotypes are accepted
-    @test QD.evaluate_batch(prob, [Float64.(x) for x in xs[1:5]]) == evs[1:5]
+    @test same(QD.evaluate_batch(prob, [Float64.(x) for x in xs[1:5]]), evs[1:5])
 
     # solutions far outside the box are clipped, and the descriptor stays inside it
     extreme = [fill(1f6, 20), fill(-1f6, 20), fill(5.12f0, 20), fill(-5.12f0, 20)]
