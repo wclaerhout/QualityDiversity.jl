@@ -95,15 +95,9 @@ prob = Sphere(20)
 
 - The [MAP-Elites tutorial](tutorials/rastrigin_tutorial.md) walks through a first run.
 - [A custom genotype](tutorials/graphs.md) evolves graphs.
-- [Colour pairs and emotions](tutorials/colours.md), an extra example, evolves pairs of colours
-  from calm to arousing and from sad to happy.
-- [Strange attractors](tutorials/attractors.md), an extra example, evolves quadratic maps of
-  the plane into strange attractors, from thin curves to dense folds.
-- [A repertoire of arm configurations](tutorials/arm.md), an extra example, finds for every
-  point a planar arm can reach the smoothest configuration that reaches it.
-- [A deceptive maze](tutorials/maze.md), an extra example, evolves the neural controller of a
-  robot that must drive away from its target to reach it.
 - [Concepts](guide/concepts.md) explains the parts of the package and how a run proceeds.
 - [Choosing an algorithm](guide/algorithms.md) compares the algorithms and archives.
 - [Coming from pyribs or QDax](guide/comparison.md) maps their names to this package.
 - [Verification](guide/verification.md) lists how each component is checked against pyribs, QDax and the papers.
+- [Extra examples](extra_examples.md) shows larger applications, from strange attractors to a
+  walking robot.

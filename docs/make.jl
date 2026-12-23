@@ -40,7 +40,6 @@ makedocs(;
     pages=[
         "Home" => "index.md",
         "Tutorials" => ["tutorials/$(splitext(file)[1]).md" for file in TUTORIALS],
-        "Extra examples" => ["tutorials/$(splitext(file)[1]).md" for file in EXTRA_EXAMPLES],
         "Guide" => [
             "guide/concepts.md",
             "guide/algorithms.md",
@@ -59,6 +58,9 @@ makedocs(;
             "api/device.md",
             "api/testing.md",
         ],
+        # The menu shows only the overview page, which links to every example.
+        hide("Extra examples" => "extra_examples.md",
+             ["tutorials/$(splitext(file)[1]).md" for file in EXTRA_EXAMPLES]),
     ],
 )
 
