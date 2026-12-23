@@ -1,0 +1,78 @@
+<!-- The body of the ant of Gymnasium (MIT license), after Schulman et al. (2016): a spherical
+     torso and four legs, each with a hip that swings the leg and an ankle that lifts the foot.
+     The joints are driven by position servos instead of the torque motors of Gymnasium. A site
+     marks the tip of every foot. -->
+<mujoco model="ant">
+  <compiler angle="degree" inertiafromgeom="true"/>
+  <option integrator="implicitfast" timestep="0.01"/>
+  <default>
+    <joint armature="0.05" damping="2" limited="true"/>
+    <geom conaffinity="0" condim="3" density="5" friction="1 0.5 0.5" margin="0.01"/>
+    <position kp="50" ctrllimited="true" ctrlrange="-2 2"/>
+  </default>
+  <worldbody>
+    <geom name="floor" type="plane" conaffinity="1" size="40 40 40"/>
+    <body name="torso" pos="0 0 0.75">
+      <freejoint name="root"/>
+      <geom type="sphere" size="0.25"/>
+      <body name="front_left_leg">
+        <geom type="capsule" fromto="0 0 0 0.2 0.2 0" size="0.08"/>
+        <body pos="0.2 0.2 0">
+          <joint name="front_left_hip" type="hinge" axis="0 0 1" range="-30 30"/>
+          <geom type="capsule" fromto="0 0 0 0.2 0.2 0" size="0.08"/>
+          <body pos="0.2 0.2 0">
+            <joint name="front_left_ankle" type="hinge" axis="-1 1 0" range="30 70"/>
+            <geom type="capsule" fromto="0 0 0 0.4 0.4 0" size="0.08"/>
+            <site pos="0.4 0.4 0"/>
+          </body>
+        </body>
+      </body>
+      <body name="front_right_leg">
+        <geom type="capsule" fromto="0 0 0 -0.2 0.2 0" size="0.08"/>
+        <body pos="-0.2 0.2 0">
+          <joint name="front_right_hip" type="hinge" axis="0 0 1" range="-30 30"/>
+          <geom type="capsule" fromto="0 0 0 -0.2 0.2 0" size="0.08"/>
+          <body pos="-0.2 0.2 0">
+            <joint name="front_right_ankle" type="hinge" axis="1 1 0" range="-70 -30"/>
+            <geom type="capsule" fromto="0 0 0 -0.4 0.4 0" size="0.08"/>
+            <site pos="-0.4 0.4 0"/>
+          </body>
+        </body>
+      </body>
+      <body name="back_left_leg">
+        <geom type="capsule" fromto="0 0 0 -0.2 -0.2 0" size="0.08"/>
+        <body pos="-0.2 -0.2 0">
+          <joint name="back_left_hip" type="hinge" axis="0 0 1" range="-30 30"/>
+          <geom type="capsule" fromto="0 0 0 -0.2 -0.2 0" size="0.08"/>
+          <body pos="-0.2 -0.2 0">
+            <joint name="back_left_ankle" type="hinge" axis="-1 1 0" range="-70 -30"/>
+            <geom type="capsule" fromto="0 0 0 -0.4 -0.4 0" size="0.08"/>
+            <site pos="-0.4 -0.4 0"/>
+          </body>
+        </body>
+      </body>
+      <body name="back_right_leg">
+        <geom type="capsule" fromto="0 0 0 0.2 -0.2 0" size="0.08"/>
+        <body pos="0.2 -0.2 0">
+          <joint name="back_right_hip" type="hinge" axis="0 0 1" range="-30 30"/>
+          <geom type="capsule" fromto="0 0 0 0.2 -0.2 0" size="0.08"/>
+          <body pos="0.2 -0.2 0">
+            <joint name="back_right_ankle" type="hinge" axis="1 1 0" range="30 70"/>
+            <geom type="capsule" fromto="0 0 0 0.4 -0.4 0" size="0.08"/>
+            <site pos="0.4 -0.4 0"/>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <position joint="front_left_hip"/>
+    <position joint="front_left_ankle"/>
+    <position joint="front_right_hip"/>
+    <position joint="front_right_ankle"/>
+    <position joint="back_left_hip"/>
+    <position joint="back_left_ankle"/>
+    <position joint="back_right_hip"/>
+    <position joint="back_right_ankle"/>
+  </actuator>
+</mujoco>
