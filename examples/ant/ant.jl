@@ -23,12 +23,17 @@
 # Run, with as many threads as you can spare:
 #
 #     julia --project=examples/ant --threads=auto examples/ant/ant.jl
+#
+# This takes about 2 minutes on 12 threads. It prints the results and saves five figures next
+# to this file; the code that draws them is in `plots.jl`.
 
 using MuJoCo: MuJoCo, init_data, load_model, mj_step, reset!
 using QualityDiversity
 using QualityDiversity: cell_index, elites, evaluate
 using Random: AbstractRNG, Xoshiro
 using Statistics: mean
+
+include("plots.jl")
 
 # ## The robot
 #
@@ -73,8 +78,11 @@ const N_JOINTS = 8
 const MIDDLE = deg2rad.([0, 50, 0, -50, 0, -50, 0, 50])
 const HALF_RANGE = deg2rad.([30, 20, 30, 20, 30, 20, 30, 20])
 
+# The target angle of joint `j` at time `t`, in seconds.
 target(θ, j, t, amplitude) = MIDDLE[j] + HALF_RANGE[j] * clamp(amplitude, -1, 1) * sin(2π * t + π * θ[2j])
 
+# The amplitude of joint `j`. This gait ignores `place`, where the ant is; the gait of the last
+# section uses it.
 rhythm(θ, j, place) = θ[2j-1]
 
 random_gait(rng::AbstractRNG) = 2 .* rand(rng, 2 * N_JOINTS) .- 1
@@ -83,8 +91,8 @@ random_gait(rng::AbstractRNG) = 2 .* rand(rng, 2 * N_JOINTS) .- 1
 #
 # Every joint starts up to 0.2 rad (11°) away from its middle, and every velocity is normal
 # with standard deviation 0.2. In `qpos` the first seven entries are the position and
-# orientation of the body, and the joints follow. The ant faces along the x axis, unless
-# `turn` is positive: then it faces a random direction up to `turn` radians away from it.
+# orientation of the body, and the joints follow. The ant faces along the x axis; `turn` is
+# only for the last section, where the ant starts facing another direction.
 
 const START_NOISE = 0.2
 
@@ -98,6 +106,7 @@ function random_start!(rng, data; turn=0.0)
         v[i] = START_NOISE * randn(rng)
     end
     if turn > 0
+        # A rotation by ψ around the vertical axis, as a quaternion.
         ψ = turn * (2 * rand(rng) - 1)
         q[4], q[7] = cos(ψ / 2), sin(ψ / 2)
     end
@@ -109,15 +118,18 @@ end
 # A run lasts 5 seconds: 100 control steps of 5 physics steps. The descriptor is the place
 # where the body ends, in meters from the start. The fitness is minus the effort, the mean
 # square of the forces of the servos. An ant that tilts by more than 60° has fallen; its run
-# ends there, with a fitness far below that of any walk. `amplitude` gives the amplitude of a
-# joint from the gait and the place of the ant: its position and heading. The rhythm ignores
-# the place. `observe` is called after every control step, which the drawings below use.
+# ends there, with a fitness far below that of any walk.
+#
+# The keywords have defaults that can be ignored for now: `amplitude` and `turn` are for the
+# last section, and `observe` is called after every control step, for the figures.
 
 const N_STEPS = 100
 const FALLEN = -100.0
 
-## The angle of the body around the vertical axis, from its quaternion.
+# MuJoCo stores the orientation of the body as a quaternion, `q[4:7]`. These two formulas turn
+# it into the direction the ant faces, in radians from the x axis, and the cosine of its tilt.
 heading(q) = atan(2 * (q[4] * q[7] + q[5] * q[6]), 1 - 2 * (q[6]^2 + q[7]^2))
+upright(q) = 1 - 2 * (q[5]^2 + q[6]^2)
 
 function walk(rng::AbstractRNG, θ; amplitude=rhythm, turn=0.0, observe=Returns(nothing))
     return with_data() do data
@@ -125,6 +137,7 @@ function walk(rng::AbstractRNG, θ; amplitude=rhythm, turn=0.0, observe=Returns(
         q, control, force = data.qpos, data.ctrl, data.actuator_force
         effort = 0.0
         for _ in 1:N_STEPS
+            # Position and heading; halving the meters keeps all three numbers near 1 or below.
             place = (q[1] / 2, q[2] / 2, heading(q))
             for j in 1:N_JOINTS
                 control[j] = target(θ, j, data.time, amplitude(θ, j, place))
@@ -134,20 +147,17 @@ function walk(rng::AbstractRNG, θ; amplitude=rhythm, turn=0.0, observe=Returns(
             end
             effort += sum(abs2, force) / N_JOINTS
             observe(data)
-            ## The cosine of the tilt, from the quaternion of the body.
-            upright = 1 - 2 * (q[5]^2 + q[6]^2)
-            upright > 0.5 || return (FALLEN, (q[1], q[2]))
+            upright(q) > cosd(60) || return (FALLEN, (q[1], q[2]))
         end
         return (-effort / N_STEPS, (q[1], q[2]))
     end
 end
 
 # `walk` draws its random numbers from the generator it is given, so it is a
-# [`StochasticQDProblem`](@ref), and a run is reproducible from its seed whatever the number
+# `StochasticQDProblem`, and a run is reproducible from its seed whatever the number
 # of threads.
 
 problem = StochasticQDProblem(walk; init=random_gait, bounds=((-4, 4), (-4, 4)))
-nothing #hide
 
 # ## MAP-Elites and MELS
 #
@@ -164,7 +174,7 @@ once = solve(problem, MAPElites(problem; settings...); budget, rng=Xoshiro(1)).a
 sampled = SampledSpread(problem; n_samples=10)
 mels = solve(sampled, MELS(sampled; settings...); budget, rng=Xoshiro(1)).archive
 
-(once=length(once), mels=length(mels))
+println("Cells filled: MAP-Elites ", length(once), ", MELS ", length(mels))
 
 # ## Which gaits keep their promise?
 #
@@ -187,103 +197,35 @@ end
 gaits_once, rate_once = reliability(once, problem)
 gaits_mels, rate_mels = reliability(mels, problem)
 
-summarize(rate) = (cells=length(rate), mean_rate=round(mean(rate); digits=2), reliable=count(>=(0.5), rate))
-(once=summarize(rate_once), mels=summarize(rate_mels))
-
-# `reliable` counts the cells whose gait ends there in at least half of the new walks. MELS
-# claims fewer cells, and more of them are true.
-
-using CairoMakie
-
-function draw_reliability!(ax, gaits, rate)
-    places = [Point2f(ev.descriptor) for (_, ev) in gaits]
-    ## The centers of the cells of 1/3 m; a gait that ends outside the grid has an edge cell.
-    centers = [Point2f((clamp.(floor.(p .* 3), -12, 11) .+ 0.5) ./ 3) for p in places]
-    return scatter!(ax, centers; color=rate, colorrange=(0, 1), marker=Rect, markersize=1 / 3, markerspace=:data)
+function report(name, rate)
+    println(name, ": ", count(>=(0.5), rate), " reliable of ", length(rate),
+            " cells, mean rate ", round(mean(rate); digits=2))
+    return nothing
 end
 
-function compare_reliability(results)
-    fig = Figure(size=(860, 440))
-    for (k, (name, gaits, rate)) in enumerate(results)
-        ax = Axis(fig[1, k]; title="$name: $(count(>=(0.5), rate)) reliable of $(length(rate)) cells",
-                  xlabel="x (m)", ylabel="y (m)", aspect=DataAspect(), limits=(-4, 4, -4, 4))
-        draw_reliability!(ax, gaits, rate)
-    end
-    Colorbar(fig[1, 3]; colorrange=(0, 1), label="share of new walks that end in the cell")
-    return fig
-end
+println("\nWhich gaits keep their promise?")
+report("  MAP-Elites", rate_once)
+report("  MELS", rate_mels)
+save_figure("ant_reliability.png",
+            plot_reliability((("MAP-Elites", gaits_once, rate_once), ("MELS", gaits_mels, rate_mels))))
 
-fig = compare_reliability((("MAP-Elites", gaits_once, rate_once), ("MELS", gaits_mels, rate_mels)))
-save(joinpath(@__DIR__, "ant_reliability.png"), fig) #src
-fig #md
+# A cell is reliable if its gait ends there in at least half of the new walks. MELS claims
+# fewer cells, and more of them are true: 127 of 228, against 81 of 413 for MAP-Elites.
 
 # ## Walking the repertoire
 #
-# With the archive of MELS the ant can be sent somewhere: we ask for a gait in each of twelve
-# directions, the elite that ends nearest to a point 2 m away. Each walks 15 times from new
-# starts, seen from above; the crosses mark the places asked for.
+# With the archive of MELS the ant can be sent somewhere: for each of twelve goals, 2 m away in
+# every direction, we take the elite that ends nearest to it. Each walks 15 times from new
+# starts, seen from above; the crosses mark the goals.
 
-function path(rng, θ; kwargs...)
-    points = [Point2f(0, 0)]
-    walk(rng, θ; observe=data -> push!(points, Point2f(data.qpos[1], data.qpos[2])), kwargs...)
-    return points
-end
+save_figure("ant_paths.png", plot_paths((("MELS", gaits_mels, (;)),)))
 
-goals = [2 .* Point2f(cospi(a), sinpi(a)) for a in range(0, 2; length=13)[1:12]]
-nearest(gaits, goal) = argmin(((_, ev),) -> hypot((Point2f(ev.descriptor) - goal)...), gaits)[1]
+# The second figure shows one gait from above, second by second: the reliable gait of MELS that
+# walks farthest.
 
-function draw_paths!(position, gaits; title="", kwargs...)
-    ax = Axis(position; title, xlabel="x (m)", ylabel="y (m)", aspect=DataAspect(), limits=(-3, 3, -3, 3))
-    for (g, goal) in enumerate(goals)
-        θ, color = nearest(gaits, goal), Makie.wong_colors()[mod1(g, 7)]
-        for seed in 1:15
-            points = path(Xoshiro(seed), θ; kwargs...)
-            lines!(ax, points; color=(color, 0.4), linewidth=1)
-            scatter!(ax, points[end]; color, markersize=5)
-        end
-    end
-    scatter!(ax, goals; marker=:xcross, color=:black, markersize=11)
-    return ax
-end
-
-fig = Figure(size=(560, 560))
-draw_paths!(fig[1, 1], gaits_mels)
-save(joinpath(@__DIR__, "ant_paths.png"), fig) #src
-fig #md
-
-# ## A gait from above
-#
-# The reliable gait of MELS that walks farthest, drawn once per second, from dark
-# to light. A leg is a line from the body to its knee and on to the tip of its foot.
-
-reliable = [i for i in eachindex(rate_mels) if rate_mels[i] >= 0.5]
-θ, ev = gaits_mels[argmax(i -> hypot(gaits_mels[i][2].descriptor...), reliable)]
-
-## MuJoCo numbers the world 1 and the torso 2; three bodies per leg follow, the last its shin,
-## whose origin is the knee.
-const KNEES = [5, 8, 11, 14]
-
-frames = Tuple{Point2f,Vector{Point2f},Vector{Point2f}}[]
-walk(Xoshiro(1), θ; observe=function (data)
-    top(positions, i) = Point2f(positions[i, 1], positions[i, 2])
-    push!(frames, (Point2f(data.qpos[1], data.qpos[2]), [top(data.xpos, i) for i in KNEES],
-                   [top(data.site_xpos, i) for i in 1:4]))
-end)
-
-fig = Figure(size=(700, 560))
-ax = Axis(fig[1, 1]; xlabel="x (m)", ylabel="y (m)", aspect=DataAspect())
-lines!(ax, first.(frames); color=:gray60)
-shown = [1; 20:20:N_STEPS]
-for (k, i) in enumerate(shown)
-    body, knees, feet = frames[i]
-    color = cgrad(:viridis)[0.85 * (k - 1) / (length(shown) - 1)]
-    for (knee, foot) in zip(knees, feet)
-        lines!(ax, [body, knee, foot]; color, linewidth=7, linecap=:round, joinstyle=:round)
-    end
-    scatter!(ax, body; color, markersize=0.5, markerspace=:data)
-end
-save(joinpath(@__DIR__, "ant_gait.png"), fig) #src
-fig #md
+reliable = gaits_mels[rate_mels.>=0.5]
+farthest, _ = argmax(((_, ev),) -> hypot(ev.descriptor...), reliable)
+save_figure("ant_gait.png", plot_gait(farthest))
 
 # ## A harder start
 #
@@ -324,20 +266,20 @@ end
 
 gaits_blind, rate_blind = repertoire(rhythm, random_gait)
 gaits_steered, rate_steered = repertoire(steered, random_steered)
-(blind=summarize(rate_blind), steered=summarize(rate_steered))
+
+println("\nA harder start")
+report("  Rhythm only", rate_blind)
+report("  With steering", rate_steered)
+save_figure("ant_steering_reliability.png",
+            plot_reliability((("Rhythm only", gaits_blind, rate_blind), ("With steering", gaits_steered, rate_steered))))
 
 # Both are MELS with the same budget. The search has more than twice as many numbers to find
-# for the ant that steers, and still finds many more gaits that work.
-
-fig = compare_reliability((("Rhythm only", gaits_blind, rate_blind), ("With steering", gaits_steered, rate_steered)))
-save(joinpath(@__DIR__, "ant_steering_reliability.png"), fig) #src
-fig #md
-
+# for the ant that steers, and still finds many more gaits that work: 82 reliable cells,
+# against 11 for the rhythm.
+#
 # The paths show why: the rhythm fans out, while the ant that steers bends most of its paths
 # back toward the goal.
 
-fig = Figure(size=(860, 460))
-draw_paths!(fig[1, 1], gaits_blind; title="Rhythm only", turn=TURN)
-draw_paths!(fig[1, 2], gaits_steered; title="With steering", amplitude=steered, turn=TURN)
-save(joinpath(@__DIR__, "ant_steering_paths.png"), fig) #src
-fig #md
+save_figure("ant_steering_paths.png",
+            plot_paths((("Rhythm only", gaits_blind, (; turn=TURN)),
+                        ("With steering", gaits_steered, (; amplitude=steered, turn=TURN)))))
