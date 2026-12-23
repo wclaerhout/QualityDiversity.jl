@@ -16,7 +16,7 @@ jobs:
       - name: Install CompatHelper
         run: julia -e 'using Pkg; Pkg.add("CompatHelper")'
       - name: Run CompatHelper
-        run: julia -e 'using CompatHelper; CompatHelper.main(; subdirs=["", "test", "docs", "examples", "benchmark", "benchmark/compare/gpu"])'
+        run: julia -e 'using CompatHelper; CompatHelper.main(; subdirs=["", "test", "docs", "examples", "examples/ant", "benchmark", "benchmark/compare/gpu"])'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # With a deploy key, the pull requests that CompatHelper opens start CI.
