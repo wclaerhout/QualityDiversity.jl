@@ -11,6 +11,5 @@ code and the figures it makes.
   point a planar arm can reach the smoothest configuration that reaches it.
 - [A deceptive maze](tutorials/maze.md) evolves the neural controller of a
   robot that must drive away from its target to reach it.
-- [A walking ant](https://github.com/wclaerhout/QualityDiversity.jl/blob/main/examples/ant/ant.jl), a
-  script with its own project, finds gaits for a robot simulated by MuJoCo that end in
+- [A walking ant](tutorials/ant.md) finds gaits for a robot simulated by MuJoCo that end in
   nearly the same place when the start varies.

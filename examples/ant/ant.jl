@@ -11,9 +11,9 @@
 #
 # The ant never starts in exactly the same position: every joint is a little off, and the
 # body already moves a little. The same gait therefore ends in a different place every time,
-# and one lucky run says little about a gait. MAP-Elites with low spread (MELS; Mace et al.,
-# 2023) is made for this: it runs every gait several times and prefers the ones that keep
-# ending in the same place.
+# and one lucky run says little about a gait. MAP-Elites with low spread (MELS;
+# Mace et al., 2023) is made for this: it runs every gait several times and prefers the ones
+# that keep ending in the same place.
 #
 # The example has its own project, so that MuJoCo is installed only for it. Set up once, from
 # the repository root:
@@ -106,7 +106,7 @@ function random_start!(rng, data; turn=0.0)
         v[i] = START_NOISE * randn(rng)
     end
     if turn > 0
-        # A rotation by ψ around the vertical axis, as a quaternion.
+        ## A rotation by ψ around the vertical axis, as a quaternion.
         ψ = turn * (2 * rand(rng) - 1)
         q[4], q[7] = cos(ψ / 2), sin(ψ / 2)
     end
@@ -137,7 +137,7 @@ function walk(rng::AbstractRNG, θ; amplitude=rhythm, turn=0.0, observe=Returns(
         q, control, force = data.qpos, data.ctrl, data.actuator_force
         effort = 0.0
         for _ in 1:N_STEPS
-            # Position and heading; halving the meters keeps all three numbers near 1 or below.
+            ## Position and heading; halving the meters keeps all three numbers near 1 or below.
             place = (q[1] / 2, q[2] / 2, heading(q))
             for j in 1:N_JOINTS
                 control[j] = target(θ, j, data.time, amplitude(θ, j, place))
