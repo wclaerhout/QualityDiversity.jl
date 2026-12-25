@@ -149,14 +149,14 @@ struct KMeansPlusPlus <: CentroidSeeding end
 """
     GreedyKMeansPlusPlus()
 
-Greedy k-means++ seeding, as in scikit-learn's `KMeans` (and so QDax's CVT centroids): each
-next centroid is the best of `2 + floor(log(k))` samples drawn as for
-[`KMeansPlusPlus`](@ref QualityDiversity.KMeansPlusPlus), the one that lowers the total
-squared distance from the samples to their nearest centroid most, for `k` centroids. Lloyd's
-iterations then reach slightly more even cells: about 2.6% lower mean squared distance to the
-nearest centroid for 10 000 cells in two dimensions, 0.5% for 1 000, and none in six. The
-seeding costs that many times as much, which for 10 000 cells makes building the archive
-about ten times slower.
+Greedy k-means++ seeding, as in scikit-learn's `KMeans` (and so QDax's CVT centroids). Where
+[`KMeansPlusPlus`](@ref QualityDiversity.KMeansPlusPlus) draws one sample for each next
+centroid, this draws `2 + floor(log(k))` candidates, for `k` centroids, and keeps the one that
+gives the lowest sum of squared distances from the samples to their nearest centroid.
+
+The centroids then cover descriptor space slightly better: for 10 000 centroids in two
+dimensions, the mean squared distance from a point to its nearest centroid is about 2.6% lower
+than with `KMeansPlusPlus`, but building the archive takes about ten times as long.
 """
 struct GreedyKMeansPlusPlus <: CentroidSeeding end
 
@@ -284,23 +284,17 @@ end
 """
     CentroidBuckets(tree, lower, upper)
 
-A regular grid of buckets over the box from `lower` to `upper`, with the centroids of `tree`
-that can be nearest to a point of each bucket, so that a nearest-centroid search compares a
-point with the few centroids of its bucket instead of all of them. A device kernel uses it
-to find the cell of a descriptor of a `DeviceCVTArchive`.
+A lookup table for nearest-centroid search on a device: a regular grid of buckets over the box
+from `lower` to `upper`, each with a list of the centroids of `tree` that can be nearest to a
+point in it. A kernel compares a descriptor only with the centroids on the list of its bucket.
 
-`members[offsets[b]:offsets[b+1]-1]` are the centroids of bucket `b`, in increasing order;
-the buckets are numbered as the cells of a [`GridArchive`](@ref) with `dims` cells along
-each dimension. A centroid is kept for a bucket when its distance to the bucket is at most
-the smallest distance within which some centroid covers the whole bucket: every centroid
-that is nearest to a point of the bucket, and every one tied with it, passes that test.
-The buckets are widened by a margin of `1e-9` of the box on every side before the test, so
-that a point that rounding places in the neighboring bucket is still covered.
+A centroid is left out of a list when another one is closer to every point of the bucket: its
+smallest distance to the bucket is above the largest distance of the other.
 
-There are about as many buckets as centroids, laid out in proportion to the sides of the
-box. When the centroids of the buckets would number more than 32 per centroid, as in many
-descriptor dimensions, the grid is halved along every dimension until they do not; one
-bucket that holds every centroid is the last resort.
+`members[offsets[b]:offsets[b+1]-1]` is the list of bucket `b`, with the buckets numbered as the
+cells of a [`GridArchive`](@ref) with `dims` cells along each dimension. There are about as many
+buckets as centroids, or fewer when the lists would hold more than 32 entries per centroid in
+total, as can happen in many descriptor dimensions.
 """
 struct CentroidBuckets{N}
     dims::NTuple{N,Int}
@@ -323,6 +317,7 @@ end
 function bucket_members(tree::CentroidTree{N}, lower::SVector{N,Float64}, upper::SVector{N,Float64},
                         dims::NTuple{N,Int}) where {N}
     widths = upper - lower
+    # widens every bucket, so that a point that rounding places in the neighboring one is covered
     margin = 1e-9 * widths
     offsets = Int32[1]
     members = Int32[]

@@ -117,7 +117,7 @@ function check_centroids(centroids::Vector{SVector{N,Float64}}, lower, upper) wh
     return nothing
 end
 
-# The given centroids as points of the box `bounds`.
+# The centroids as `SVector`s, after checking that each has one entry per dimension of `bounds`.
 function centroid_points(centroids, bounds::Tuple)
     N = length(bounds)
     for (j, c) in enumerate(centroids)
@@ -135,6 +135,7 @@ function kmeans_centroids(rng::AbstractRNG, cells::Integer, lower::SVector{N,Flo
     samples >= cells ||
         throw(ArgumentError("samples ($samples) must be at least cells ($cells) to place that many centroids"))
     points = [lower .+ (upper .- lower) .* rand(rng, SVector{N,Float64}) for _ in 1:samples]
+    # kmeans runs Lloyd algorithm and k-d-tree search (see nearest_centroid.jl)
     return kmeans(rng, points, Int(cells); max_iterations=Int(max_iterations), seeding)
 end
 
@@ -150,6 +151,8 @@ function CVTArchive{G,F}(cells::Integer, bounds::Tuple; rng::AbstractRNG=Random.
                          seeding::CentroidSeeding=KMeansPlusPlus(),
                          outside::OutsidePolicy=ThrowOutside(), phenotype::Type=Nothing) where {G,F<:Real}
     lower, upper = box(bounds)
+    # kmeans_centroids() runs kmeans() defined in nearest_centroid.jl which implemented Lloyds algorithm
+    # and the k-d-tree search.
     centers = kmeans_centroids(rng, cells, lower, upper; samples, max_iterations, seeding)
     return CVTArchive{G,F,length(bounds),typeof(outside),phenotype}(centers, lower, upper, outside)
 end

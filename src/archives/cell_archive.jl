@@ -18,10 +18,14 @@ struct RejectOutside <: OutsidePolicy end
 """
     CellArchive{G,F,D,P}
 
-Supertype of the archives that divide descriptor space into a fixed number of
-cells and keep the highest-fitness solution found in each: [`GridArchive`](@ref),
-[`SlidingBoundariesArchive`](@ref), [`CVTArchive`](@ref) and [`CategoricalArchive`](@ref). They differ in how a
-descriptor is assigned to a cell and share everything else: storage, `add!`,
+Supertype of the archives that divide descriptor space into cells and keep the
+highest-fitness solution found in each cell.
+
+The subtypes are [`GridArchive`](@ref), [`SlidingBoundariesArchive`](@ref),
+[`CVTArchive`](@ref), [`CategoricalArchive`](@ref) and
+[`UnstructuredCategoricalArchive`](@ref). The last one creates its cells as they are
+found; the others have a fixed number of cells. They differ in how a descriptor is
+assigned to a cell and share almost everything else: storage, `add!`,
 `add_batch!`, `sample_elites`, `elites`, `length`, `capacity`, `empty!` and the
 metrics, including the running totals that make `qd_score`, `max_fitness` and
 `mean_fitness` constant-time.
@@ -269,6 +273,10 @@ stored_descriptor(::CellArchive, descriptor) = descriptor
 
 `n` genotypes drawn with replacement, uniformly over the occupied cells.
 Throws an `ArgumentError` if the archive is empty.
+
+To choose parents in another way, for example favoring fitter elites, define an
+[`AbstractEmitter`](@ref) whose [`ask`](@ref QualityDiversity.ask) picks them from
+[`elites(archive)`](@ref QualityDiversity.elites).
 """
 function sample_elites(rng::AbstractRNG, archive::CellArchive{G}, n::Integer) where {G}
     isempty(archive.occupied_idx) &&
