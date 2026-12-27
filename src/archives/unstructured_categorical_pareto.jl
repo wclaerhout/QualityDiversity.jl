@@ -177,24 +177,6 @@ function cell_for!(archive::UnstructuredCategoricalParetoArchive{G,M,D,P}, d) wh
     return i
 end
 
-"""
-    add!(archive::UnstructuredCategoricalParetoArchive, x, ev::Evaluation) -> AddResult
-
-Insert `x` into the front of the cell of `ev.descriptor`, creating that cell if it is the
-first solution to reach it. `Rejected`, without creating a cell, when the archive already
-holds `capacity` cells and the descriptor is new.
-"""
-function add!(archive::UnstructuredCategoricalParetoArchive{G,M,D,P}, x, ev::Evaluation) where {G,M,D,P}
-    phenotype = stored_phenotype(P, ev.phenotype)
-    f = objectives(archive, ev)    # throws before the archive changes
-    i = cell_for!(archive, ev.descriptor)
-    i == 0 && return outside_result(Float64)
-    result, remove, volume = front_outcome(archive, i, f, phenotype)
-    result.status == Rejected && return result
-    insert_front!(archive, i, x, f, stored_descriptor(archive, ev.descriptor), phenotype, remove, volume)
-    return result
-end
-
 function Base.empty!(archive::UnstructuredCategoricalParetoArchive)
     empty!(archive.cells)
     empty!(archive.cell_keys)

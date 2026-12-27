@@ -140,8 +140,9 @@ function Base.empty!(archive::UnstructuredArchive{G,F}) where {G,F}
     return archive
 end
 
-# `d` as an `SVector`, after checking its dimension and that it is finite.
-function checked_descriptor(::UnstructuredArchive{G,F,N}, d::AbstractVector{<:Real}) where {G,F,N}
+# `d` as an `SVector`, after checking its dimension and that it is finite. The archives
+# that measure distances between descriptors (unstructured, DNS, density) check with it.
+function checked_descriptor(::AbstractArchive{G,F,SVector{N,Float64}}, d::AbstractVector{<:Real}) where {G,F,N}
     length(d) == N ||
         throw(ArgumentError("descriptor has $(length(d)) dimensions but the archive has $N"))
     point = SVector{N,Float64}(d)

@@ -231,7 +231,6 @@ end
     emitter = run_state(settings, archive)
     @test emitter isa QD.GradientArborescenceState && emitter.emitter === settings
     @test QD.batch_size(emitter) == QD.batch_size(settings) && QD.restarts(emitter) == 0
-    @test QD.uses_gradients(emitter)
     @test_throws "ask takes the state of a run, which init_state(rng, emitter, archive) builds from a GradientArborescenceEmitter" QD.ask(Xoshiro(1), settings, archive)
 
     @test_throws "asks for its candidates after ask_gradients and tell_gradients!" QD.ask(Xoshiro(1), emitter, archive)

@@ -122,19 +122,7 @@ empty. See [`DensityArchive`](@ref). Throws an `ArgumentError` if `d` has the wr
 of dimensions or a component that is not finite, which would make every later density
 `NaN` once in the buffer.
 """
-density(archive::DensityArchive, d::AbstractVector{<:Real}) = kernel_density(archive, density_point(archive, d))
-
-# `d` as an `SVector`, after checking its dimension and that it is finite.
-function density_point(::DensityArchive{G,F,N}, d::AbstractVector{<:Real}) where {G,F,N}
-    length(d) == N ||
-        throw(ArgumentError("descriptor has $(length(d)) dimensions but the archive has $N"))
-    point = SVector{N,Float64}(d)
-    for i in 1:N
-        isfinite(point[i]) ||
-            throw(ArgumentError("descriptor component $i is $(point[i]), which is not finite"))
-    end
-    return point
-end
+density(archive::DensityArchive, d::AbstractVector{<:Real}) = kernel_density(archive, checked_descriptor(archive, d))
 
 # The density at `point`, its terms added in the order of the buffer.
 function kernel_density(archive::DensityArchive, point)
@@ -155,7 +143,7 @@ function add!(archive::DensityArchive{G,F}, x, ev::Evaluation{<:Real}) where {G,
 end
 
 function add_batch!(archive::DensityArchive{G,F}, xs::AbstractVector, evs::AbstractVector) where {G,F}
-    points = [density_point(archive, ev.descriptor) for ev in evs]    # throws before any change
+    points = [checked_descriptor(archive, ev.descriptor) for ev in evs]    # throws before any change
     densities = Vector{Float64}(undef, length(points))
     # Each density is summed on one thread in the order of the buffer, so the number of
     # threads changes no result.
