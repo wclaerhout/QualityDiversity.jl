@@ -75,11 +75,8 @@ function sample!(rng::AbstractRNG, es::SepCMAES)
     return es.x
 end
 
-# Constants of the update for `parents` parents, or for the given weights. The learning
-# rates of the covariance are those of pycma's `CMA_diagonal` mode, with its rank-mu
-# offset of 1/4.
-sep_strategy_constants(dim, parents::Integer) = sep_strategy_constants(dim, recombination_weights(parents))
-
+# Constants of the update for the given recombination weights. The learning rates of the
+# covariance are those of pycma's `CMA_diagonal` mode, with its rank-mu offset of 1/4.
 function sep_strategy_constants(dim, weights::AbstractVector)
     mueff = 1 / sum(abs2, weights)
     cc = (1 + 1 / dim + mueff / dim) / (sqrt(dim) + 1 / dim + 2 * mueff / dim)

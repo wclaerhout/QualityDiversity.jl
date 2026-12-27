@@ -196,10 +196,7 @@ function sample!(rng::AbstractRNG, es::CMAES)
     return es.x
 end
 
-# Recombination weights for `parents` parents, or the given weights, and the constants
-# of the update.
-strategy_constants(dim, parents::Integer) = strategy_constants(dim, recombination_weights(parents))
-
+# The given recombination weights and the constants of the update.
 function strategy_constants(dim, weights::AbstractVector)
     mueff = 1 / sum(abs2, weights)
     cc = (4 + mueff / dim) / (dim + 4 + 2 * mueff / dim)

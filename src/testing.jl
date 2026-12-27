@@ -601,18 +601,6 @@ function test_variation(op::QD.AbstractVariation, parent;
     return nothing
 end
 
-# Evaluates a batch and adds it to `archive`, with the gradients that a `GradientArchive`
-# keeps.
-function evaluate_and_add(prob, archive, xs)
-    evs = QD.evaluate_batch(Xoshiro(2), prob, xs)
-    return evs, QD.add_batch!(archive, xs, evs)
-end
-
-function evaluate_and_add(prob, archive::QD.GradientArchive, xs)
-    evs, jacobians = QD.evaluate_gradient_batch(prob, xs)
-    return evs, QD.add_batch!(archive, xs, evs, jacobians)
-end
-
 # The type of the batches that the emitters of `archive` return.
 batch_type(::QD.AbstractArchive{G}) where {G} = Vector{G}
 batch_type(::QD.DeviceCellArchive) = QD.DeviceBatch
@@ -663,11 +651,12 @@ function test_emitter(emitter::QD.AbstractEmitter, archive::QD.AbstractArchive{G
         end
 
         @testset "tell!" begin
-            evs, results = evaluate_and_add(prob, archive, xs)
+            # as `step!` does: with gradients for a `GradientArchive`
+            evs, results = QD.evaluate_and_add!(Xoshiro(2), prob, archive, xs)
             @test QD.tell!(state, xs, evs, results) === nothing
             again = first_batch(state, archive, prob)
             @test length(again) == QD.batch_size(state)
-            evs, results = evaluate_and_add(prob, archive, again)
+            evs, results = QD.evaluate_and_add!(Xoshiro(2), prob, archive, again)
             @test QD.tell!(state, again, evs, results) === nothing
         end
 

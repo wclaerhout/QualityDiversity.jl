@@ -131,7 +131,6 @@ batch_size(state::GradientArborescenceState) = state.es.batch_size
 restarts(state::GradientArborescenceState) = state.restarts
 
 uses_gradients(::GradientArborescenceEmitter) = true
-uses_gradients(::GradientArborescenceState) = true
 
 function ask(::AbstractRNG, emitter::GradientArborescenceEmitter, ::AbstractArchive)
     throw(ArgumentError("ask takes the state of a run, which init_state(rng, emitter, archive) builds from a GradientArborescenceEmitter"))

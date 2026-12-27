@@ -64,9 +64,6 @@ mutable struct UnstructuredCategoricalArchive{G,F<:Real,D,P} <: CellArchive{G,F,
     const cells::Dict{D,Int}
     const cell_keys::Vector{D}
     const max_cells::Int
-    # No descriptor can fall outside, so the policy is fixed; the field is kept because the
-    # shared CellArchive methods read it.
-    const outside::RejectOutside
     const occupied::BitVector
     const fitness::Vector{F}
     const descriptors::Vector{D}
@@ -80,7 +77,7 @@ mutable struct UnstructuredCategoricalArchive{G,F<:Real,D,P} <: CellArchive{G,F,
 
     function UnstructuredCategoricalArchive{G,F,D,P}(capacity) where {G,F<:Real,D,P}
         capacity >= 1 || throw(ArgumentError("capacity must be at least one cell, got $capacity"))
-        return new{G,F,D,P}(Dict{D,Int}(), D[], Int(capacity), RejectOutside(),
+        return new{G,F,D,P}(Dict{D,Int}(), D[], Int(capacity),
                             BitVector(), F[], D[], G[], P[], Int[], 0.0, 0.0, typemin(F))
     end
 end

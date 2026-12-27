@@ -33,13 +33,13 @@ end
 
 @testset "CMAES recombination weights" begin
     # for 10 solutions and 5 parents the effective selection mass is about 3.17
-    weights, mueff, cc, cs, c1, cmu, damps = QD.strategy_constants(10, 5)
+    weights, mueff, cc, cs, c1, cmu, damps = QD.strategy_constants(10, QD.recombination_weights(5))
     @test sum(weights) ≈ 1 && issorted(weights; rev=true) && all(>(0), weights)
     @test weights[1] ≈ (log(5.5) - log(1)) / sum(log(5.5) - log(i) for i in 1:5)
     @test mueff ≈ 3.17 atol = 0.01
     @test 0 < c1 < 1 && 0 < cmu < 1 && c1 + cmu < 1 && 0 < cc < 1 && 0 < cs < 1 && damps >= 1
     # one parent: all the weight on it
-    w1, m1, = QD.strategy_constants(10, 1)
+    w1, m1, = QD.strategy_constants(10, QD.recombination_weights(1))
     @test w1 == [1.0] && m1 ≈ 1
 end
 

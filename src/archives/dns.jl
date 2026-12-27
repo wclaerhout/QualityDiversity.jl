@@ -127,18 +127,6 @@ function Base.empty!(archive::DNSArchive{G,F}) where {G,F}
     return archive
 end
 
-# `d` as an `SVector`, after checking its dimension and that it is finite.
-function checked_descriptor(::DNSArchive{G,F,N}, d::AbstractVector{<:Real}) where {G,F,N}
-    length(d) == N ||
-        throw(ArgumentError("descriptor has $(length(d)) dimensions but the archive has $N"))
-    point = SVector{N,Float64}(d)
-    for i in 1:N
-        isfinite(point[i]) ||
-            throw(ArgumentError("descriptor component $i is $(point[i]), which is not finite"))
-    end
-    return point
-end
-
 """
     cell_index(archive::DNSArchive, d)
 
@@ -288,7 +276,7 @@ function dominated_novelty_scan(archive::DNSArchive, i, merged)
     count = 0
     for j in 1:merged
         (j == i || archive.merged_fitness[j] < fitness) && continue
-        count = insert_nearest!(archive.nearest, count, sqrt(sum(abs2, point - archive.merged_descriptors[j])))
+        count = insert_nearest!(archive, count, sqrt(sum(abs2, point - archive.merged_descriptors[j])))
     end
     return mean_nearest(archive, count)
 end
@@ -308,7 +296,7 @@ function fitter_neighbours!(archive::DNSArchive, i, lo, hi, count)::Int
     fitness = archive.merged_fitness[i]
     archive.tree_max[mid] < fitness && return count
     nearest = archive.nearest
-    k = length(nearest)
+    k = archive.k
     point = archive.merged_descriptors[i]
     # No solution of the subtree is nearer than its bounding box, as computed: rounding is
     # monotonic, so one at that distance or more cannot enter a full list.
@@ -317,7 +305,7 @@ function fitter_neighbours!(archive::DNSArchive, i, lo, hi, count)::Int
     j = archive.tree.order[mid]
     c = archive.merged_descriptors[j]
     if j != i && archive.merged_fitness[j] >= fitness
-        count = insert_nearest!(nearest, count, sqrt(sum(abs2, point - c)))
+        count = insert_nearest!(archive, count, sqrt(sum(abs2, point - c)))
     end
     lo == hi && return count
     axis = archive.tree.axis[mid]
@@ -331,10 +319,11 @@ function fitter_neighbours!(archive::DNSArchive, i, lo, hi, count)::Int
     return count
 end
 
-# Inserts `distance` into the increasing list of the `count` smallest distances, dropping
-# the largest when the list is full, and returns the new count.
-function insert_nearest!(nearest, count, distance)
-    k = length(nearest)
+# Inserts `distance` into `archive.nearest`, the increasing list of the `count` smallest
+# distances, dropping the largest when `k` are listed, and returns the new count.
+function insert_nearest!(archive::DNSArchive, count, distance)
+    nearest = archive.nearest
+    k = archive.k
     count == k && distance >= nearest[k] && return count
     position = count < k ? (count += 1) : k
     while position > 1 && nearest[position-1] > distance

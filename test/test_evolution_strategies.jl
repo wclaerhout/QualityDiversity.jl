@@ -131,12 +131,13 @@ end
     @test es.variances ≈ sep_var rtol = 1e-10
 
     # constants of pycma for 5 parents out of 10 in dimension 10
-    weights, mueff, cc, cs, c1, cmu, damps = QD.sep_strategy_constants(10, 5)
+    weights, mueff, cc, cs, c1, cmu, damps = QD.sep_strategy_constants(10, QD.recombination_weights(5))
     @test mueff ≈ 3.1672992814107035 && sum(weights) ≈ 1
     @test cc ≈ (1 + 1 / 10 + mueff / 10) / (sqrt(10) + 1 / 10 + 2 * mueff / 10)
     @test c1 ≈ 1 / (10 + 2 * sqrt(10) + mueff / 10) && 0 < cmu < 1 - c1
     # it learns faster than the full covariance matrix has to, and keeps variances positive
-    @test c1 > QD.strategy_constants(10, 5)[5] && cmu > QD.strategy_constants(10, 5)[6]
+    full = QD.strategy_constants(10, QD.recombination_weights(5))
+    @test c1 > full[5] && cmu > full[6]
     for g in 1:60
         QD.sample!(Xoshiro(g), es)
         QD.update!(es, randperm(Xoshiro(g), 8), 1 + g % 4)

@@ -507,14 +507,19 @@ end
 
 """
     add!(archive::ParetoGridArchive, x, ev::Evaluation) -> AddResult
+    add!(archive::UnstructuredCategoricalParetoArchive, x, ev::Evaluation) -> AddResult
 
 Insert `x` into the front of the cell of `ev.descriptor`; see [`ParetoGridArchive`](@ref).
 `ev.fitness` must be a vector with one entry for each objective of the archive.
+
+An [`UnstructuredCategoricalParetoArchive`](@ref) creates the cell if it is the first
+solution to reach it, and rejects the solution, without creating a cell, when it already
+holds `capacity` cells and the descriptor is new.
 """
-function add!(archive::ParetoGridArchive{G,M,N,O,P}, x, ev::Evaluation) where {G,M,N,O,P}
+function add!(archive::AbstractParetoArchive{G,M,D,P}, x, ev::Evaluation) where {G,M,D,P}
     phenotype = stored_phenotype(P, ev.phenotype)
     f = objectives(archive, ev)    # throws before the archive changes
-    i = cell_index(archive, ev.descriptor)
+    i = cell_for!(archive, ev.descriptor)
     i == 0 && return outside_result(Float64)
     result, remove, volume = front_outcome(archive, i, f, phenotype)
     result.status == Rejected && return result
