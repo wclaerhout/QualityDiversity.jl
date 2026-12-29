@@ -220,6 +220,7 @@ function add!(archive::SlidingBoundariesArchive{G,F,N,O,P}, x, ev::Evaluation{<:
     i = cell_index(archive, ev.descriptor)
     fitness = stored_fitness(F, ev.fitness)    # throws before the archive changes
     stored_phenotype(P, ev.phenotype)
+    check_genotype(G, x)
     i == 0 && return outside_result(F)
     result = classify(archive, i, fitness)
     remember!(archive, x, ev)

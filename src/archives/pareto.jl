@@ -517,8 +517,10 @@ solution to reach it, and rejects the solution, without creating a cell, when it
 holds `capacity` cells and the descriptor is new.
 """
 function add!(archive::AbstractParetoArchive{G,M,D,P}, x, ev::Evaluation) where {G,M,D,P}
+    # These throw before the archive changes.
+    check_genotype(G, x)
     phenotype = stored_phenotype(P, ev.phenotype)
-    f = objectives(archive, ev)    # throws before the archive changes
+    f = objectives(archive, ev)
     i = cell_for!(archive, ev.descriptor)
     i == 0 && return outside_result(Float64)
     result, remove, volume = front_outcome(archive, i, f, phenotype)
@@ -554,16 +556,22 @@ function add_batch!(archive::AbstractParetoArchive{G,M,D,P}, xs::AbstractVector,
     versions = Vector{Int}(undef, n)
     phenotypes = batch_phenotypes(P, n)
     for k in 1:n
-        # Both checks throw before the archive changes.
+        # The checks of the whole batch throw before the archive changes, which `cell_for!`
+        # may do; an invalid solution must not leave empty cells behind.
+        check_genotype(G, xs[k])
         fitness[k] = objectives(archive, evs[k])
-        phenotype = stored_phenotype(P, evs[k].phenotype)
-        phenotypes === nothing || (phenotypes[k] = phenotype)
-        i = cell_for!(archive, evs[k].descriptor)
-        cells[k] = i
+        store_phenotype!(phenotypes, k, stored_phenotype(P, evs[k].phenotype))
+        cells[k] = cell_index(archive, evs[k].descriptor)
+    end
+    for k in 1:n
+        i = cells[k]
+        if i == 0
+            i = cells[k] = cell_for!(archive, evs[k].descriptor)
+        end
         if i == 0
             results[k] = outside_result(Float64)
         else
-            results[k], removes[k], volumes[k] = front_outcome(archive, i, fitness[k], phenotype)
+            results[k], removes[k], volumes[k] = front_outcome(archive, i, fitness[k], batch_phenotype(phenotypes, k))
             versions[k] = archive.versions[i]
         end
     end

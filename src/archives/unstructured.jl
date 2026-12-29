@@ -15,8 +15,9 @@ neighbour (local competition).
 by default, and `F<:Real` the fitness type, `Float64` by default. Descriptors
 are `SVector{ndims,Float64}`, and distances are Euclidean in descriptor units,
 so descriptors on very different scales should be normalized by the problem.
-`novelty_threshold` is the distance beyond which a descriptor counts as new, as in
-pyribs. `phenotype` is the type of the phenotypes the archive stores, `Nothing` for
+`novelty_threshold` is the distance beyond which a descriptor counts as new. A
+descriptor at exactly that distance does not count as new, where pyribs counts it as
+new. `phenotype` is the type of the phenotypes the archive stores, `Nothing` for
 none; see [`Evaluation`](@ref).
 
 [`add!`](@ref QualityDiversity.add!) finds the stored solution with the nearest
@@ -282,6 +283,7 @@ function add!(archive::UnstructuredArchive{G,F,N,P}, x,
     point = checked_descriptor(archive, ev.descriptor)
     fitness = stored_fitness(F, ev.fitness)
     phenotype = stored_phenotype(P, ev.phenotype)
+    check_genotype(G, x)
     refresh_tree!(archive)
     nearest, distance = nearest_stored(archive, point)
     if nearest == 0 || distance > archive.threshold^2

@@ -190,7 +190,9 @@ function select_population!(archive::DNSArchive{G,F,N,P}, xs, evs) where {G,F,N,
         ev = evs[j]
         archive.merged_descriptors[stored+j] = checked_descriptor(archive, ev.descriptor)
         archive.merged_fitness[stored+j] = stored_fitness(F, ev.fitness)
-        stored_phenotype(P, ev.phenotype)    # throws before the archive changes
+        # These throw before the archive changes.
+        stored_phenotype(P, ev.phenotype)
+        check_genotype(G, xs[j])
     end
     if merged >= tree_threshold(archive)
         build_fitness_tree!(archive, merged)
