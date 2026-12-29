@@ -117,6 +117,45 @@ end
     @test QD.add_batch!(unsigned, [[2.0]], [Evaluation(UInt8(3), SVector(0.1))]) == [QD.AddResult(QD.Rejected, UInt8(0))]
 end
 
+@testset "a genotype the archive cannot store" begin
+    point(d) = SVector(d)
+    grid() = GridArchive((4,), ((0, 1),))
+    # each archive with how it takes a descriptor and a fitness
+    makers = (grid => (point, identity),
+              (() -> CVTArchive(4, ((0, 1),); samples=100, rng=Xoshiro(1))) => (point, identity),
+              (() -> CategoricalArchive(((0.1, 0.9),))) => (tuple, identity),
+              (() -> UnstructuredCategoricalArchive(; capacity=4)) => (tuple, identity),
+              (() -> SlidingBoundariesArchive((4,), ((0, 1),))) => (point, identity),
+              # every solution triggers a remap
+              (() -> SlidingBoundariesArchive((4,), ((0, 1),); remap_frequency=1)) => (point, identity),
+              (() -> ThresholdArchive(grid(); learning_rate=0.5, threshold_min=0.0)) => (point, identity),
+              (() -> SpreadArchive(grid())) => (d -> QD.DescriptorSamples([SVector(d)]), identity),
+              (() -> DensityArchive(grid(); bandwidth=0.1, rng=Xoshiro(1))) => (point, identity),
+              (() -> UnstructuredArchive(1; capacity=4, novelty_threshold=0.1)) => (point, identity),
+              (() -> DNSArchive(1; capacity=4, k=1)) => (point, identity),
+              (() -> ParetoGridArchive((4,), ((0, 1),); reference_point=[0.0, 0.0])) => (point, f -> [f, f]),
+              (() -> UnstructuredCategoricalParetoArchive(; reference_point=[0.0, 0.0], capacity=4)) => (tuple, f -> [f, f]))
+    message = "the solution has type String, which does not convert to the genotype type Vector{Float64} of the archive"
+    for (make, (descriptor, fitness)) in makers
+        ev(f, d) = Evaluation(fitness(f), descriptor(d))
+        a = make()
+        @test_throws message QD.add!(a, "wrong", ev(1.0, 0.1))
+        @test_throws message QD.add_batch!(a, Any[[1.0], "wrong"], [ev(1.0, 0.1), ev(1.0, 0.9)])
+        @test length(a) == 0 && isempty(collect(QD.elites(a)))
+        # the archive works as if the invalid solutions had not been offered
+        @test QD.add!(a, [1.0], ev(1.0, 0.1)).status == QD.NewCell
+        @test_throws message QD.add!(a, "wrong", ev(2.0, 0.1))
+        @test only(first.(collect(QD.elites(a)))) == [1.0]
+    end
+
+    # a genotype that converts is stored converted; one whose conversion fails throws first
+    integers = GridArchive{Vector{Int}}((2,), ((0, 1),))
+    @test_throws InexactError QD.add!(integers, [1.5], Evaluation(1.0, SVector(0.1)))
+    @test length(integers) == 0
+    QD.add!(integers, [2.0], Evaluation(1.0, SVector(0.1)))
+    @test only(first.(collect(QD.elites(integers)))) == [2]
+end
+
 # The results of a batch are against the archive before it; the archive after it
 # is the one that adding the solutions one at a time gives.
 @testset "add_batch! of the cell archives" begin

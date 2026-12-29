@@ -202,6 +202,7 @@ add!(archive::SpreadArchive, x, ev::Evaluation) = add_samples!(archive, x, sprea
 function add_samples!(archive::SpreadArchive{G,F,N,P}, x, ev::Evaluation) where {G,F,N,P}
     phenotype = stored_phenotype(P, ev.phenotype)
     fitness = stored_fitness(F, ev.fitness)
+    check_genotype(G, x)
     samples = ev.descriptor
     i = most_visited_cell!(archive, samples)
     s = spread(samples)
@@ -234,6 +235,7 @@ function add_batch!(archive::SpreadArchive{G,F,N,P}, xs::AbstractVector, evs::Ab
     Base.require_one_based_indexing(xs, evs)
     # Throws before the archive changes.
     foreach(ev -> (stored_fitness(F, ev.fitness); stored_phenotype(P, ev.phenotype)), evs)
+    foreach(x -> check_genotype(G, x), xs)
     n = length(xs)
     results = Vector{AddResult{F}}(undef, n)
     cells = Vector{Int}(undef, n)

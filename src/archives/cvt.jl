@@ -131,6 +131,9 @@ end
 function kmeans_centroids(rng::AbstractRNG, cells::Integer, lower::SVector{N,Float64}, upper::SVector{N,Float64};
                           samples::Integer, max_iterations::Integer,
                           seeding::CentroidSeeding=KMeansPlusPlus()) where {N}
+    for i in 1:N
+        check_bound(i, lower[i], upper[i])
+    end
     cells >= 1 || throw(ArgumentError("cells must be at least 1, got $cells"))
     samples >= cells ||
         throw(ArgumentError("samples ($samples) must be at least cells ($cells) to place that many centroids"))

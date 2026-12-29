@@ -156,6 +156,9 @@ end
     @test_throws "need at least one centroid" CVTArchive(Vector{Float64}[], bounds)
     @test_throws "centroid 1 has 3 entries but bounds has 2" CVTArchive([[0.5, 0.0, 0.0]], bounds)
     @test_throws "bounds[1] is (1.0, 1.0)" CVTArchive([[1.0, 0.0]], ((1, 1), (0, 1)))
+    for pair in ((-Inf, 3), (0, Inf), (NaN, 3), (3, -3))
+        @test_throws "bounds[2] is" CVTArchive(5, ((0, 1), pair); samples=50)
+    end
     @test_throws "bounds must have at least one entry" CVTArchive(3, (); rng=Xoshiro(1))
 end
 

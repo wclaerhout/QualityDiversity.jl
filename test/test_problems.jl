@@ -11,6 +11,10 @@
     bad = QDProblem(x -> (0.0, (1.0, 2.0, 3.0)); init=rng -> [0.0], bounds=((0, 1), (0, 1)))
     @test_throws "descriptor has 3 dimensions but the problem bounds have 2" QD.evaluate(bad, [0.0])
     @test_throws "each bound must be a (lo, hi) pair" QDProblem(identity; init=identity, bounds=((1, 2, 3),))
+    for pair in ((3, -3), (1, 1), (NaN, 3), (0, NaN))
+        @test_throws "each bound must have lo < hi" QDProblem(identity; init=identity, bounds=((-3, 3), pair))
+    end
+    @test_throws "each bound must have lo < hi" StochasticQDProblem((rng, x) -> x; init=identity, bounds=((3, -3),))
     named = QDProblem(x -> (0.0, (a=x[1], b=x[2])); init=rng -> rand(rng, 2), bounds=((0, 1), (0, 1)))
     @test_throws "a descriptor must be a tuple or a vector of reals, got a @NamedTuple{a::Float64, b::Float64}" QD.evaluate(named, [0.5, 0.5])
 

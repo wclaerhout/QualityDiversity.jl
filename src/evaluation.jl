@@ -116,6 +116,21 @@ outside_improvement(::Type{F}) where {F} = zero(F)
 # The result of a solution the archive has no cell for.
 outside_result(::Type{F}) where {F} = AddResult(Rejected, outside_improvement(F))
 
+# Throws for a solution that an archive with genotype type `G` cannot store. An archive calls
+# it before it changes: an assignment into its genotypes that throws would leave a cell
+# marked as occupied without a solution in it.
+function check_genotype(::Type{G}, x) where {G}
+    x isa G && return nothing
+    # A missing conversion is caught as in `stored_phenotype`.
+    try
+        convert(G, x)
+    catch err
+        err isa MethodError && err.f === convert || rethrow()
+        throw(ArgumentError("the solution has type $(typeof(x)), which does not convert to the genotype type $G of the archive"))
+    end
+    return nothing
+end
+
 # The phenotype of an evaluation as an archive with phenotype type `P` stores it. A
 # mismatch throws before the archive changes.
 function stored_phenotype(::Type{P}, phenotype) where {P}

@@ -114,6 +114,20 @@ gca(; kwargs...) = UnstructuredCategoricalArchive{Vector{Float64},Float64}(;
         @test_throws ArgumentError descriptor_bounds(a)
     end
 
+    @testset "invalid input leaves no empty cells" begin
+        good = Evaluation(1.0, "x", "p")
+        for bad in (Evaluation(NaN, "y", "p"), Evaluation(1.0, "y"), Evaluation(1.0, 3, "p"))
+            a = gca(capacity=1, descriptor=String, phenotype=String)
+            @test_throws ArgumentError add!(a, [1.0], bad)
+            @test_throws ArgumentError add_batch!(a, [[1.0], [2.0]], [good, bad])
+            @test length(a) == 0
+            @test cell_index(a, "x") == cell_index(a, "y") == 0
+            # The capacity is still free, for one solution or a batch.
+            @test add_batch!(a, [[1.0]], [good])[1].status == QualityDiversity.NewCell
+            @test cell_key(a, 1) == "x"
+        end
+    end
+
     @testset "a descriptor the archive is not keyed for says so" begin
         a = gca()                       # keyed by Tuple{Symbol,Int}
         err = try add!(a, [1.0], Evaluation(1.0, (1.5, 2.5))); nothing catch e; e end

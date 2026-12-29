@@ -155,6 +155,20 @@ cpa(; kwargs...) = UnstructuredCategoricalParetoArchive{Vector{Float64}}(;
         @test reference_point(a) == SVector(0.0, 0.0)
     end
 
+    @testset "invalid input leaves no empty cells" begin
+        good = Evaluation([1.0, 1.0], "x", "p")
+        for bad in (Evaluation([NaN, 1.0], "y", "p"), Evaluation([1.0, 1.0], "y"), Evaluation([1.0, 1.0], 3, "p"))
+            a = cpa(capacity=1, descriptor=String, phenotype=String)
+            @test_throws ArgumentError add!(a, [1.0], bad)
+            @test_throws ArgumentError add_batch!(a, [[1.0], [2.0]], [good, bad])
+            @test length(a) == 0
+            @test cell_index(a, "x") == cell_index(a, "y") == 0
+            # The capacity is still free, for one solution or a batch.
+            @test add_batch!(a, [[1.0]], [good])[1].status == QualityDiversity.NewCell
+            @test cell_key(a, 1) == "x"
+        end
+    end
+
     @testset "works with MOME" begin
         # `categories` so the problem returns Tuple descriptors, as a categorically keyed
         # archive takes; two objectives, so the archive keeps a front per cell.

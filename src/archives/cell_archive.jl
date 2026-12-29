@@ -139,10 +139,15 @@ cell_for!(archive, d) = cell_index(archive, d)
 end
 
 function add_to_cells!(archive::CellArchive{G,F,D,P}, x, ev::Evaluation{<:Real}) where {G,F,D,P}
-    i = cell_for!(archive, ev.descriptor)
+    # Every check comes before `cell_for!`, which may change the archive.
+    i = cell_index(archive, ev.descriptor)
     fitness = stored_fitness(F, ev.fitness)
     phenotype = stored_phenotype(P, ev.phenotype)
-    i == 0 && return outside_result(F)
+    check_genotype(G, x)
+    if i == 0
+        i = cell_for!(archive, ev.descriptor)
+        i == 0 && return outside_result(F)
+    end
     result = classify(archive, i, fitness)
     result.status == Rejected || place!(archive, i, x, ev.descriptor, fitness, phenotype)
     return result
@@ -197,17 +202,26 @@ function add_batch_to_cells!(archive::CellArchive{G,F,D,P}, xs::AbstractVector, 
     n = length(xs)
     results = Vector{AddResult{F}}(undef, n)
     cells = Vector{Int}(undef, n)
-    # Every fitness and phenotype is checked before the archive changes. A phenotype is
+    # Every solution and evaluation is checked before the archive changes, which
+    # `cell_for!` may do; an invalid solution must not leave empty cells behind. A phenotype is
     # converted once and kept, since its conversion can be costly; a fitness is converted
     # again where it is placed, which inlines to two finiteness checks and costs less than
     # a buffer.
     phenotypes = batch_phenotypes(P, n)
     for k in 1:n
-        i = cell_for!(archive, evs[k].descriptor)
+        i = cell_index(archive, evs[k].descriptor)
         fitness = stored_fitness(F, evs[k].fitness)
         store_phenotype!(phenotypes, k, stored_phenotype(P, evs[k].phenotype))
+        check_genotype(G, xs[k])
         cells[k] = i
         results[k] = i == 0 ? outside_result(F) : classify(archive, i, fitness)
+    end
+    for k in 1:n
+        cells[k] == 0 || continue
+        i = cell_for!(archive, evs[k].descriptor)
+        i == 0 && continue
+        cells[k] = i
+        results[k] = classify(archive, i, stored_fitness(F, evs[k].fitness))
     end
     # Every result is fixed; placing a solution only if it beats what is in its
     # cell by now leaves the best of the solutions that entered.

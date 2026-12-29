@@ -215,8 +215,10 @@ otherwise. A descriptor that the wrapped archive discards gives `Rejected` with
 the lowest `improvement`, `-Inf` for a floating-point fitness type.
 """
 function add!(archive::ThresholdArchive{G,F,D,P}, x, ev::Evaluation{<:Real}) where {G,F,D,P}
+    # These throw before either archive changes.
+    check_genotype(G, x)
     phenotype = stored_phenotype(P, ev.phenotype)
-    fitness = stored_fitness(F, ev.fitness)    # throws before either archive changes
+    fitness = stored_fitness(F, ev.fitness)
     i = cell_index(archive.inner, ev.descriptor)
     offer!(archive.result, x, ev)
     i == 0 && return outside_result(F)
@@ -247,12 +249,13 @@ function add_batch!(archive::ThresholdArchive{G,F,D,P}, xs::AbstractVector, evs:
     length(xs) == length(evs) ||
         throw(ArgumentError("got $(length(xs)) solutions but $(length(evs)) evaluations"))
     n = length(xs)
-    # Every fitness and phenotype is converted once, before either archive changes: a
-    # conversion that throws must leave both untouched. The fitness is read up to four
-    # times below, so it is kept too.
+    # Every genotype is checked, and every fitness and phenotype converted once, before
+    # either archive changes: a conversion that throws must leave both untouched. The
+    # fitness is read up to four times below, so it is kept too.
     fitness = Vector{F}(undef, n)
     phenotypes = batch_phenotypes(P, n)
     for k in 1:n
+        check_genotype(G, xs[k])
         fitness[k] = stored_fitness(F, evs[k].fitness)
         store_phenotype!(phenotypes, k, stored_phenotype(P, evs[k].phenotype))
     end
