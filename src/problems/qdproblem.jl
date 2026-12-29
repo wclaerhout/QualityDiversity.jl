@@ -63,7 +63,9 @@ function problem_space(bounds, categories)
     normalized = map(bounds) do b
         length(b) == 2 ||
             throw(ArgumentError("each bound must be a (lo, hi) pair, got $b"))
-        (Float64(b[1]), Float64(b[2]))
+        lo, hi = Float64(b[1]), Float64(b[2])
+        lo < hi || throw(ArgumentError("each bound must have lo < hi, got $b"))
+        (lo, hi)
     end
     return Tuple(normalized)
 end
