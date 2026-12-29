@@ -83,9 +83,9 @@ judge(plain.archive)
 # ## Averaging several evaluations
 #
 # `Sampled` evaluates every solution `n_samples` times and reports the mean
-# fitness and the mean descriptor (`expectation=QualityDiversity.Median()` takes the median). Every
-# evaluation counts against the budget, so the run scores ten times fewer
-# solutions.
+# fitness and the mean descriptor (`aggregate=median`, with `median` from
+# Statistics, takes the median). Every evaluation counts against the budget, so the
+# run scores ten times fewer solutions.
 
 averaged = Sampled(noisy; n_samples=10)
 mean_run = solve(averaged, MAPElites(averaged; dims); budget, rng=Xoshiro(1))

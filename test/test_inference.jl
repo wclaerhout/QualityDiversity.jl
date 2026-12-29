@@ -374,7 +374,7 @@ end
     x = QD.random_solution(Xoshiro(1), noisy)
     @inferred QD.evaluate(Xoshiro(1), noisy, x)
     @inferred QD.evaluate(Xoshiro(1), Sampled(noisy; n_samples=3), x)
-    @inferred QD.evaluate(Xoshiro(1), Sampled(noisy; n_samples=3, expectation=QD.Median()), x)
+    @inferred QD.evaluate(Xoshiro(1), Sampled(noisy; n_samples=3, aggregate=median), x)
     @inferred QD.evaluate_batch(Xoshiro(1), noisy, [x, x])
     @inferred QD.evaluations_per_solution(Sampled(noisy; n_samples=3))
     for prob in (noisy, Sampled(noisy; n_samples=3))

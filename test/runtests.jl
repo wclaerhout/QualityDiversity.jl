@@ -2,6 +2,7 @@ using QualityDiversity, QualityDiversity.Benchmarks
 using StaticArrays: SVector
 using Random: Xoshiro, randperm
 using LinearAlgebra: I
+using Statistics: median
 using Test
 
 const QD = QualityDiversity

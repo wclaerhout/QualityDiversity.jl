@@ -58,6 +58,21 @@ end
     @test QD.evaluate(Xoshiro(3), Sampled(boxed; n_samples=6), [0.0]).phenotype.value ==
           QD.evaluate(Xoshiro(3), boxed, [0.0]).phenotype.value
 
+    # some evaluations have no phenotype, whether the first one has or not
+    failing = StochasticQDProblem((rng, x) -> (0.0, (x[1], x[2]), rand(rng, Bool) ? "done" : nothing);
+                                  init=rng -> rand(rng, 2), bounds=((0, 1), (0, 1)))
+    for seed in 1:20
+        rng = Xoshiro(seed)
+        draws = [QD.evaluate(rng, failing, [0.1, 0.2]).phenotype for _ in 1:5]
+        for wrapper in (Sampled, SampledSpread)
+            ev = QD.evaluate(Xoshiro(seed), wrapper(failing; n_samples=5), [0.1, 0.2])
+            @test ev.phenotype === QD.most_frequent(draws)
+        end
+    end
+    sampled = Sampled(failing; n_samples=3)
+    failed = solve(sampled, MAPElites(sampled; dims=(6, 6), phenotype=Union{Nothing,String}); budget=600, rng=Xoshiro(1))
+    @test Set(ev.phenotype for (_, ev) in QD.elites(failed.archive)) == Set([nothing, "done"])
+
     result = solve(drawn, MAPElites(Sampled(drawn; n_samples=3); dims=(4, 4), phenotype=Int); budget=600, rng=Xoshiro(1))
     @test all(((_, ev),) -> ev.phenotype in 1:3, QD.elites(result.archive))
 

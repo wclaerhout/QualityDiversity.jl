@@ -67,7 +67,7 @@ const EXPORTS = [:AbstractArchive, :AbstractEmitter, :AbstractQDProblem, :Abstra
                  :coverage, :cqd_score, :global_hypervolume, :hypervolume, :init, :max_fitness, :mean_fitness, :qd_score,
                  :solve, :solve!, :step!]
 
-const PUBLIC_ONLY = (:AddStatus, :AddResult, :QDState, :QDResult, :Average, :Median, :OutsidePolicy, :DuplicatePolicy,
+const PUBLIC_ONLY = (:AddStatus, :AddResult, :QDState, :QDResult, :OutsidePolicy, :DuplicatePolicy,
                      :RejectDuplicates, :KeepDuplicates, :RejectSamePhenotype, :FullFrontPolicy, :RejectNewcomer, :ReplaceCrowded,
                      :DeviceVariationEmitter, :DeviceCMAEmitter, :CMAEmitterState, :GradientArborescenceState,
                      :DeviceCMAEmitterState, :BanditSchedulerState, :AdamAscent, :GradientAscent, :AbstractEvolutionStrategy,
@@ -76,7 +76,7 @@ const PUBLIC_ONLY = (:AddStatus, :AddResult, :QDState, :QDResult, :Average, :Med
                      :RandomDirectionRanker, :TwoStageRandomDirectionRanker, :AcceptedRandomDirectionRanker,
                      :FilterSelection, :MuSelection, :ReselectTerminated, :ReselectAll, :NoImprovementRestart,
                      :ConvergenceRestart, :PeriodicRestart, :CQDScore, :n_solutions, :max_hypervolume, :max_scores,
-                     :Expectation, :SelectionRule, :RestartRule, :GradientOptimizer, :ReselectRule, :Benchmarks)
+                     :SelectionRule, :RestartRule, :GradientOptimizer, :ReselectRule, :Benchmarks)
 
 @testset "the export list is deliberate" begin
     @test sort(filter(name -> Base.isexported(QD, name), names(QD))) == sort(EXPORTS)
@@ -94,7 +94,7 @@ const PUBLIC_ONLY = (:AddStatus, :AddResult, :QDState, :QDResult, :Average, :Med
     @test !isdefined(QD, :Sphere)
     # the abstract types that are only subtyped, never called, are public; the five roles are exported
     for name in (:OutsidePolicy, :AbstractRanker, :AbstractEvolutionStrategy, :SelectionRule, :RestartRule,
-                 :GradientOptimizer, :Expectation, :ReselectRule, :DuplicatePolicy, :FullFrontPolicy)
+                 :GradientOptimizer, :ReselectRule, :DuplicatePolicy, :FullFrontPolicy)
         @test isabstracttype(getfield(QD, name))
         @test !Base.isexported(QD, name)
     end
