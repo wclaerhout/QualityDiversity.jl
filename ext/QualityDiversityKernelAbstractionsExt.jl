@@ -138,7 +138,7 @@ end
 # What a kernel needs of a problem: for a `QDProblem`, its function and descriptor space,
 # without the generator of initial solutions, which need not be a device type.
 kernel_problem(prob) = prob
-kernel_problem(prob::QDProblem) = QDProblem(prob.f, nothing, prob.space)
+kernel_problem(prob::QDProblem) = QDProblem(prob.f, nothing, prob.space, nothing)
 
 @inline write_descriptor!(D, ::Tuple{}, j, r) = nothing
 @inline function write_descriptor!(D, d::Tuple, j, r)

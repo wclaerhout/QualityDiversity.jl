@@ -1,5 +1,5 @@
 """
-    QDProblem(f; init, bounds)
+    QDProblem(f; init, bounds, gradient=nothing)
     QDProblem(f; init, categories)
 
 Wrap a plain function as a problem. `f(x)` returns a `(fitness, descriptor)`
@@ -15,6 +15,12 @@ With `categories`, a tuple with one collection of allowed values per dimension,
 for example `(0:5, [:alkane, :aromatic, :ring])`, the descriptor is discrete and
 `evaluate` returns it as a tuple, which a [`CategoricalArchive`](@ref) takes as
 it is.
+
+`gradient` chooses the automatic-differentiation package that computes the gradients of `f`
+for the algorithms of differentiable quality diversity: `nothing` for ForwardDiff, or a
+backend of DifferentiationInterface.jl such as `AutoMooncake()`; see
+[`gradient_backend`](@ref QualityDiversity.gradient_backend). The other algorithms do not
+use it.
 
 `f` is called from several threads at once by the default
 [`evaluate_batch`](@ref QualityDiversity.evaluate_batch), so it must be
@@ -40,11 +46,13 @@ julia> QualityDiversity.evaluate(labelled, [1.0, 2.0]).descriptor
 (2, :ring)
 ```
 """
-struct QDProblem{F,I,S} <: AbstractQDProblem
+struct QDProblem{F,I,S,B} <: AbstractQDProblem
     f::F
     init::I
     # A tuple of `(lo, hi)` pairs, or a `DescriptorCategories`.
     space::S
+    # What `gradient_backend` returns.
+    gradient::B
 end
 
 struct DescriptorCategories{T<:Tuple}
@@ -70,8 +78,10 @@ function problem_space(bounds, categories)
     return Tuple(normalized)
 end
 
-QDProblem(f; init, bounds=nothing, categories=nothing) =
-    QDProblem(f, init, problem_space(bounds, categories))
+QDProblem(f; init, bounds=nothing, categories=nothing, gradient=nothing) =
+    QDProblem(f, init, problem_space(bounds, categories), gradient)
+
+gradient_backend(prob::QDProblem) = prob.gradient
 
 function make_evaluation(space::Tuple, fitness, descriptor, phenotype=nothing)
     N = length(space)

@@ -40,4 +40,7 @@ const QD = QualityDiversity
     @testset "makie extension" begin include("test_makie.jl") end
     @testset "inference and allocations" begin include("test_inference.jl") end
     @testset "quality" begin include("test_quality.jl") end
+    # Last: on Julia 1.10 the kernels of the device tests fail to compile ("Not implemented",
+    # from GPUCompiler) when these tests run before them in the same process.
+    @testset "gradient backends" begin include("test_gradient_backends.jl") end
 end

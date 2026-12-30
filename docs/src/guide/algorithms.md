@@ -47,13 +47,68 @@ A few rules of thumb:
 - **Gradients:** when the fitness and the descriptor are differentiable functions of a
   real vector, the algorithms of differentiable quality diversity step along their
   gradients and fill an archive in far fewer evaluations than the others. Load
-  ForwardDiff.jl (`using ForwardDiff`) to compute the gradients of a [`QDProblem`](@ref),
-  or define [`evaluate_gradient`](@ref QualityDiversity.evaluate_gradient) for the problem.
+  ForwardDiff.jl (`using ForwardDiff`) to compute the gradients of a [`QDProblem`](@ref);
+  [Choosing a gradient package](@ref gradient-packages) lists the alternatives.
   CMA-MEGA computes the gradients once per round, at one point; OMG-MEGA computes them for
   every solution, which costs more when a gradient is expensive.
 - **Noisy problems:** wrap the problem in [`Sampled`](@ref) to average several
   evaluations; use MELS when the descriptor is noisy too. See the
   [noisy problems tutorial](../tutorials/noisy.md).
+
+## [Choosing a gradient package](@id gradient-packages)
+
+!!! tip "Start with ForwardDiff"
+    `using ForwardDiff` is all it takes: it is the default, works on most Julia code and
+    needs no settings. Change only if your solutions `x` have many entries (from about a
+    hundred) and computing gradients takes most of the run time.
+
+    | Your problem | Package | `gradient` |
+    |---|---|---|
+    | Few entries, such as the shape parameters of a wing or the rate constants of a differential equation | ForwardDiff | leave it out |
+    | Many entries, and code that keeps data or changes arrays in place, such as a simulator | Mooncake | `AutoMooncake()` |
+    | Many entries, and speed matters most, such as loops over many numbers | Enzyme | `AutoEnzyme(; mode=Enzyme.Reverse)` |
+    | Many entries, and code of whole-array operations, such as a neural network | Zygote | `AutoZygote()` |
+    | A formula you can differentiate by hand | none, and the fastest | define [`evaluate_gradient`](@ref QualityDiversity.evaluate_gradient) |
+
+ForwardDiff uses *forward mode*, whose cost grows with the number of entries of `x`. The
+others use *reverse mode*, whose cost grows with the number of outputs: the fitness and
+the descriptor components, usually three or so. For a robot arm with 1000 joints, one
+gradient took ForwardDiff 15 to 80 times as long as the best reverse-mode package; with 10
+joints, ForwardDiff was as fast as any.
+
+The packages other than ForwardDiff are called through
+[DifferentiationInterface.jl](https://juliadiff.org/DifferentiationInterface.jl/DifferentiationInterface/stable/).
+Load it and the package, and pass the backend to the problem:
+
+```julia
+using QualityDiversity, DifferentiationInterface, Mooncake
+
+prob = QDProblem(f; init, bounds, gradient=AutoMooncake())
+result = solve(prob, CMAMEGA(prob; dims=(50, 50), sigma0=0.5); budget=100_000)
+```
+
+A problem type of your own defines
+[`gradient_backend`](@ref QualityDiversity.gradient_backend) instead. Each package has its
+limits:
+
+- **Mooncake** compiles for up to about half a minute before the first gradient.
+- **Enzyme** uses forward mode unless you pass `mode=Enzyme.Reverse`. It stops with an
+  error if the function holds data, such as an array it captures. Adding
+  `function_annotation=Enzyme.Const` solves that, but only if the function never writes
+  to that data: otherwise the gradients are wrong, without an error.
+- **Zygote** does not support code that changes arrays in place, and throws.
+
+Compare the gradient of a new package with that of ForwardDiff once before a long run:
+
+```julia
+x = init(Xoshiro(1))
+_, expected = QualityDiversity.evaluate_gradient(QDProblem(f; init, bounds), x)
+_, jacobian = QualityDiversity.evaluate_gradient(prob, x)
+jacobian ≈ expected
+```
+
+No package helps a problem that is not differentiable, such as one with discrete
+genotypes; use MAP-Elites, or CMA-ME for real vectors.
 
 ## Archives
 

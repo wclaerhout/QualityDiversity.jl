@@ -23,7 +23,8 @@ end
 # the documented atomic operations of KernelAbstractions kernels. The ForwardDiff extension
 # implements `forwarddiff_evaluate_gradient` with `differentiable_values`, internal functions
 # behind `evaluate_gradient`, and calls `jacobian`, the documented interface of ForwardDiff,
-# which does not declare it public.
+# which does not declare it public. The DifferentiationInterface extension implements
+# `interface_evaluate_gradient` and `interface_evaluate_gradient_batch` in the same way.
 const NON_PUBLIC_ON_PURPOSE = (:init, :solve, :solve!, :step!, :default_rng, :promote_op, :tail,
                                :require_one_based_indexing, :IteratorSize, :HasLength, :HasShape, :plottype, :SpecApi,
                                :istable, :rowaccess, :rows, :schema, :Schema,
@@ -31,7 +32,8 @@ const NON_PUBLIC_ON_PURPOSE = (:init, :solve, :solve!, :step!, :default_rng, :pr
                                :DeviceCellArchive, :AddResultBatch, :CQDScore, :Rejected, :Improved, :NewCell,
                                :device_add_batch!, :device_evaluate, :device_evaluate!, :device_vary!,
                                :refresh_occupied!, :solution_length, :fitness_gain, :outside_improvement, Symbol("@atomic"),
-                               :forwarddiff_evaluate_gradient, :differentiable_values, :jacobian)
+                               :forwarddiff_evaluate_gradient, :differentiable_values, :jacobian,
+                               :interface_evaluate_gradient, :interface_evaluate_gradient_batch)
 
 @testset "ExplicitImports" begin
     @test ExplicitImports.check_no_implicit_imports(QualityDiversity) === nothing

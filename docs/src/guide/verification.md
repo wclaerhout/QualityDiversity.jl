@@ -74,6 +74,7 @@ The table names the strongest check that passes.
 | [`cqd_score`](@ref) | pyribs `cqd_score` | Reference | Equal. |
 | [`hypervolume`](@ref) | pymoo | Reference | Equal to 1e-15. |
 | Gradients from ForwardDiff | closed forms of `Sphere` and `Rastrigin` | Internal | Equal. |
+| Gradients from Enzyme, Mooncake and Zygote | ForwardDiff | Internal | Equal to 1e-12. |
 
 ## Algorithms
 

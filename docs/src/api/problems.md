@@ -30,12 +30,14 @@ QualityDiversity.evaluations_per_solution
 
 The algorithms of differentiable quality diversity ([`CMAMEGA`](@ref),
 [`CMAMAEGA`](@ref), [`OMGMEGA`](@ref)) need the gradients of the fitness and the
-descriptor. Loading ForwardDiff.jl computes them for most problems; a problem can also
-give them itself.
+descriptor. Loading ForwardDiff.jl computes them for most problems. A problem can also
+choose another package or give the gradients itself; see
+[Choosing a gradient package](@ref gradient-packages).
 
 ```@docs
 QualityDiversity.evaluate_gradient
 QualityDiversity.evaluate_gradient_batch
+QualityDiversity.gradient_backend
 ```
 
 ## Wrappers

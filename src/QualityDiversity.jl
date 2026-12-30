@@ -108,7 +108,7 @@ export qd_score, coverage, max_fitness, mean_fitness, cqd_score, hypervolume, gl
 @compat public RestartRule, NoImprovementRestart, ConvergenceRestart, PeriodicRestart
 @compat public ReselectRule, ReselectTerminated, ReselectAll
 @compat public Rejected, Improved, NewCell
-@compat public evaluate, evaluate_batch, evaluate_gradient, evaluate_gradient_batch, evaluations_per_solution, expectation, random_solution, default_genotype,
+@compat public evaluate, evaluate_batch, evaluate_gradient, evaluate_gradient_batch, gradient_backend, evaluations_per_solution, expectation, random_solution, default_genotype,
     descriptor_bounds, descriptor_categories, fitness_offset, reference_point
 @compat public add!, add_batch!, cell_index, sample_elites, elites, capacity, result_archive
 @compat public vary, n_parents
