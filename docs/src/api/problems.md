@@ -48,10 +48,6 @@ StochasticQDProblem
 Sampled
 SampledSpread
 QualityDiversity.DescriptorSamples
-QualityDiversity.Expectation
-QualityDiversity.expectation
-QualityDiversity.Average
-QualityDiversity.Median
 ```
 
 ## Benchmarks

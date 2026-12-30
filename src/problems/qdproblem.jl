@@ -39,11 +39,11 @@ julia> ev = QualityDiversity.evaluate(prob, [1.0, 2.0]);
 julia> ev.fitness, ev.descriptor
 (-5.0, [1.0, 2.0])
 
-julia> labelled = QDProblem(x -> (-sum(abs2, x), (length(x), :ring));
-                            init = rng -> randn(rng, 2), categories = (1:3, [:chain, :ring]));
+julia> labelled = QDProblem(x -> (-sum(abs2, x), (count(>(0), x), x[1] > x[2] ? :falling : :rising));
+                            init = rng -> randn(rng, 2), categories = (0:2, [:falling, :rising]));
 
 julia> QualityDiversity.evaluate(labelled, [1.0, 2.0]).descriptor
-(2, :ring)
+(2, :rising)
 ```
 """
 struct QDProblem{F,I,S,B} <: AbstractQDProblem

@@ -6,9 +6,11 @@
                         genotype=default_genotype(prob), fitness=Float64, phenotype=Nothing)
 
 Archive without a fixed partition of descriptor space. It stores up to
-`capacity` solutions, each at its own descriptor, and a solution enters if it
-is far from the ones already stored (novelty) or better than its nearest
-neighbour (local competition).
+`capacity` solutions, each at its own descriptor. A solution is novel if the Euclidean
+distance from its descriptor to the nearest stored one is larger than
+`novelty_threshold`. A novel solution is added; once the archive is full, it must be
+fitter than the stored solution of lowest fitness, which it replaces. A solution that
+is not novel replaces its nearest neighbour if it is fitter (local competition).
 
 `ndims` is the number of descriptor dimensions; the last form takes it from
 `length(descriptor_bounds(prob))`. `G` is the genotype type, `Vector{Float64}`

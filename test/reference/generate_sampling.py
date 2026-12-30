@@ -1,6 +1,6 @@
 # Reference values for test_stochastic.jl: the fitness and descriptor that QDax's
 # `average` and `median` extractors give for fixed samples, as Sampled computes them with
-# Average() and Median(). `python3 generate_sampling.py` rewrites `sampling.jl` next to it.
+# mean and median. `python3 generate_sampling.py` rewrites `sampling.jl` next to it.
 # Needs qdax 0.5.0. pyribs has no sampling wrapper. An odd and an even number of samples
 # check both forms of the median.
 import numpy as np

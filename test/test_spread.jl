@@ -28,8 +28,8 @@ end
     @test ev.descriptor isa QD.DescriptorSamples{2}
     @test collect(ev.descriptor) == [s.descriptor for s in single]
     @test ev.fitness ≈ sum(s.fitness for s in single) / 6
-    @test QD.evaluate(Xoshiro(1), SampledSpread(noisy; n_samples=6, expectation=QD.Median()), x).fitness ==
-          QD.expectation(QD.Median(), [s.fitness for s in single])
+    @test QD.evaluate(Xoshiro(1), SampledSpread(noisy; n_samples=6, aggregate=median), x).fitness ==
+          median([s.fitness for s in single])
     # descriptors of another number type are kept as Float64
     wide = QD.evaluate(Xoshiro(1), prob, big.(x))
     @test wide.descriptor isa QD.DescriptorSamples{2} && collect(wide.descriptor) ≈ collect(ev.descriptor)
