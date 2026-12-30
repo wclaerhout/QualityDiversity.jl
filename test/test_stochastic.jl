@@ -1,3 +1,5 @@
+using Random: AbstractRNG
+
 include("reference/sampling.jl")
 
 noisy_fitness(rng, x) = -sum(abs2, x) + 5 * randn(rng)
@@ -66,7 +68,7 @@ end
     prob = noisy_problem()
     x = [1.0, 0.5, 0.0, 0.0]
     sampled = Sampled(prob; n_samples=7)
-    @test sampled isa AbstractStochasticQDProblem && sampled.expectation isa QD.Average
+    @test sampled isa AbstractStochasticQDProblem && sampled.aggregate([1.0, 2.0, 6.0]) == 3.0
     @test QD.evaluations_per_solution(sampled) == 7
     @test QD.evaluations_per_solution(Sampled(sampled; n_samples=3)) == 21
 
@@ -79,13 +81,16 @@ end
     @test ev.descriptor isa SVector{2,Float64}
     @test QD.evaluate(Xoshiro(1), sampled, x) == ev
 
-    med = QD.evaluate(Xoshiro(1), Sampled(prob; n_samples=7, expectation=QD.Median()), x)
+    med = QD.evaluate(Xoshiro(1), Sampled(prob; n_samples=7, aggregate=median), x)
     @test med.fitness == sort([e.fitness for e in singles])[4]
     @test med.descriptor == SVector(sort([e.descriptor[1] for e in singles])[4], sort([e.descriptor[2] for e in singles])[4])
-    even = QD.evaluate(Xoshiro(1), Sampled(prob; n_samples=4, expectation=QD.Median()), x)
+    even = QD.evaluate(Xoshiro(1), Sampled(prob; n_samples=4, aggregate=median), x)
     s4 = sort([e.fitness for e in singles[1:4]])
     @test even.fitness ≈ (s4[2] + s4[3]) / 2
-    @test QD.expectation(QD.Average(), [1.0, 2.0, 6.0]) == 3.0 && QD.expectation(QD.Median(), [5.0]) == 5.0
+    # any function of a vector works
+    worst = QD.evaluate(Xoshiro(1), Sampled(prob; n_samples=7, aggregate=minimum), x)
+    @test worst.fitness == minimum(e.fitness for e in singles)
+    @test worst.descriptor == SVector(minimum(e.descriptor[1] for e in singles), minimum(e.descriptor[2] for e in singles))
 
     # the samples of one solution can mix integer and floating-point values
     mixed = StochasticQDProblem((rng, x) -> rand(rng, Bool) ? (1, (0,)) : (2.5, (0.5,));
@@ -111,9 +116,21 @@ end
     @test_throws "Sampled needs a real fitness, got a Vector{Float64}" QD.evaluate(
         Xoshiro(1), Sampled(StochasticQDProblem((rng, x) -> ([1.0, 2.0], (0.5,)); init=rng -> [0.0], bounds=((0, 1),));
                             n_samples=2), x)
-    @test_throws "Sampled needs a descriptor that is an SVector of real numbers, got a Tuple" QD.evaluate(
-        Xoshiro(1), Sampled(StochasticQDProblem((rng, x) -> (1.0, (1, :a)); init=rng -> [0.0],
-                                                 categories=(1:2, [:a, :b])); n_samples=2), x)
+    labelled = StochasticQDProblem((rng, x) -> (1.0, (1, :a)); init=rng -> [0.0], categories=(1:2, [:a, :b]))
+    @test_throws "Sampled needs a problem with descriptor_bounds, but StochasticQDProblem has descriptor_categories" Sampled(labelled; n_samples=2)
+    @test_throws "SampledSpread needs a problem with descriptor_bounds" SampledSpread(labelled; n_samples=2)
+end
+
+# A problem whose archive should hold another type than that of its random solutions.
+struct NoisyWithGenotype <: AbstractStochasticQDProblem end
+QD.evaluate(rng::AbstractRNG, ::NoisyWithGenotype, x) = Evaluation(randn(rng), SVector(0.5))
+QD.random_solution(rng::AbstractRNG, ::NoisyWithGenotype) = [rand(rng, 1:3)]
+QD.descriptor_bounds(::NoisyWithGenotype) = ((0, 1),)
+QD.default_genotype(::NoisyWithGenotype) = Vector{Float64}
+
+@testset "the sampled problems keep the default genotype" begin
+    @test QD.default_genotype(Sampled(NoisyWithGenotype(); n_samples=2)) == Vector{Float64}
+    @test QD.default_genotype(SampledSpread(NoisyWithGenotype(); n_samples=2)) == Vector{Float64}
 end
 
 @testset "runs with stochastic problems" begin
@@ -150,8 +167,8 @@ end
     # reference/sampling.jl: QDax's `average` and `median` of fixed samples of the
     # fitness and the descriptor. The wrapped problem hands out the samples of a solution
     # in order; the solution is its number.
-    for c in sampling_cases, (rule, fitness, descriptor) in
-            ((QD.Average(), c.average_fitness, c.average_descriptor), (QD.Median(), c.median_fitness, c.median_descriptor))
+    for c in sampling_cases, (aggregate, fitness, descriptor) in
+            ((QD.mean, c.average_fitness, c.average_descriptor), (median, c.median_fitness, c.median_descriptor))
         k = size(c.fitness, 1)
         drawn = zeros(Int, size(c.fitness, 2))
         inner = StochasticQDProblem(function (rng, x)
@@ -159,7 +176,7 @@ end
                                         s = drawn[i] += 1
                                         return c.fitness[s, i], (c.descriptors[1, s, i], c.descriptors[2, s, i])
                                     end; init=rng -> [1.0], bounds=((0, 1), (0, 1)))
-        evs = [QD.evaluate(Xoshiro(0), Sampled(inner; n_samples=k, expectation=rule), [Float64(i)])
+        evs = [QD.evaluate(Xoshiro(0), Sampled(inner; n_samples=k, aggregate), [Float64(i)])
                for i in axes(c.fitness, 2)]
         @test [e.fitness for e in evs] ≈ fitness rtol = 1e-14
         @test reduce(hcat, [collect(e.descriptor) for e in evs]) ≈ descriptor rtol = 1e-14

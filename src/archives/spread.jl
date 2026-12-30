@@ -12,7 +12,8 @@ holds the descriptors of all the evaluations of a solution. From them it finds
 
 - the cell of the solution: the one its descriptors land in most often, the one visited
   first on a tie;
-- its spread: the mean distance between two of its descriptors, zero for a single one;
+- its spread: the mean Euclidean distance over all pairs of its descriptors, including
+  those outside that cell; zero for a single one;
 - its stored descriptor: the mean of its descriptors in that cell, which lies inside the
   cell.
 

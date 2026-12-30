@@ -43,7 +43,9 @@ A few rules of thumb:
   least 26 with the default batch, and throws otherwise.
 - **CMA-ME or CMA-MAE:** CMA-MAE keeps searching where it has already found good
   solutions, which CMA-ME abandons once a region is covered. It needs `threshold_min`,
-  the lowest fitness the problem can produce.
+  the lowest fitness the problem can produce. Its search runs on a
+  [`ThresholdArchive`](@ref), whose elites can get worse, but `solve` returns a plain
+  MAP-Elites archive with the best solution found in every cell.
 - **Gradients:** when the fitness and the descriptor are differentiable functions of a
   real vector, the algorithms of differentiable quality diversity step along their
   gradients and fill an archive in far fewer evaluations than the others. Load

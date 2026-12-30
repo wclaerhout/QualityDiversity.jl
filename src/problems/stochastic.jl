@@ -4,7 +4,8 @@
 
 Wrap a function of a random number generator and a solution as a stochastic problem.
 `f(rng, x)` returns a `(fitness, descriptor)` or `(fitness, descriptor, phenotype)` tuple
-for the solution `x` and draws every random number from `rng`. The other arguments are those of [`QDProblem`](@ref). See
+for the solution `x` and draws every random number from `rng`. The other arguments are those
+of [`QDProblem`](@ref). See
 [`AbstractStochasticQDProblem`](@ref) for how the generators are made, and note that
 `f` is called from several threads at once.
 
@@ -43,68 +44,67 @@ descriptor_bounds(prob::StochasticQDProblem{F,I,<:Tuple}) where {F,I} = prob.spa
 descriptor_categories(prob::StochasticQDProblem{F,I,<:DescriptorCategories}) where {F,I} =
     prob.space.values
 
-"""
-    Expectation
+# A problem that scores a solution by `n_samples` evaluations of the stochastic problem in its
+# field `problem`: `Sampled` and `SampledSpread`. What it does not define itself comes from
+# the wrapped problem.
+abstract type AbstractSampledProblem <: AbstractStochasticQDProblem end
 
-Supertype of the rules that turn the results of several evaluations of one solution into
-one: [`Average`](@ref) and [`Median`](@ref). A rule defines `expectation(rule, values)`
-for a vector of real numbers.
-"""
-abstract type Expectation end
+random_solution(rng::AbstractRNG, prob::AbstractSampledProblem) = random_solution(rng, prob.problem)
 
-"""
-    Average()
+default_genotype(prob::AbstractSampledProblem) = default_genotype(prob.problem)
 
-The mean of the evaluations. This is the default of [`Sampled`](@ref).
-"""
-struct Average <: Expectation end
+descriptor_bounds(prob::AbstractSampledProblem) = descriptor_bounds(prob.problem)
 
-"""
-    Median()
+fitness_offset(prob::AbstractSampledProblem) = fitness_offset(prob.problem)
 
-The median of the evaluations, which an outlier moves less than it moves the mean. It is
-taken for every descriptor dimension separately.
-"""
-struct Median <: Expectation end
+evaluations_per_solution(prob::AbstractSampledProblem) =
+    prob.n_samples * evaluations_per_solution(prob.problem)
 
-"""
-    expectation(rule::Expectation, values::AbstractVector{<:Real})
-
-The number that `rule` makes of the evaluations `values` of one solution. A new rule
-defines this method.
-"""
-function expectation end
-
-expectation(::Average, values) = sum(values) / length(values)
-
-function expectation(::Median, values)
-    sorted = sort(values)
-    n = length(sorted)
-    middle = (n + 1) ÷ 2
-    return isodd(n) ? sorted[middle] : (sorted[middle] + sorted[middle+1]) / 2
+# Throws unless the wrapper called `name` can take `problem` and `n_samples`.
+function check_sampling(name, problem, n_samples)
+    n_samples >= 1 || throw(ArgumentError("n_samples must be at least 1, got $n_samples"))
+    if descriptor_categories(problem) !== nothing
+        throw(ArgumentError("$name needs a problem with descriptor_bounds, but $(nameof(typeof(problem))) has descriptor_categories: categories cannot be averaged and have no distance"))
+    end
+    return nothing
 end
 
+# The default `aggregate` of `Sampled` and `SampledSpread`.
+mean(values) = sum(values) / length(values)
+
 """
-    Sampled(prob; n_samples, expectation=Average())
+    Sampled(prob; n_samples, aggregate=mean)
 
 Score every solution of the stochastic problem `prob` with `n_samples` evaluations and
-return the [`Expectation`](@ref) of their fitness and, for every dimension, of their
-descriptor. An archive then holds the averages and not the single lucky evaluation that a
-noisy problem can give a poor solution.
+return the mean of their fitness and, for every dimension, of their descriptor. An archive
+then holds the averages and not the single lucky evaluation that a noisy problem can give a
+poor solution.
+
+`aggregate` is the function that turns the values of the evaluations, a vector of
+floating-point numbers, into one number. Any function works: `aggregate=median`, with
+`median` from the standard library Statistics, is less sensitive to outliers than the mean,
+and `aggregate=minimum` scores a solution by its worst evaluation. The same function is
+applied to every descriptor dimension, so a function meant for the fitness, such as
+`minimum` or the mean minus a standard deviation, also shifts the descriptor and can move
+the solution to another cell. It must not change the vector, and it is called from several
+threads at once.
 
 `Sampled` is itself a stochastic problem; the evaluations of one solution run one after the
 other with the generator of that solution, so the results are reproducible from the seed of
 the run. Every evaluation counts against the budget of a run, so `n_samples` times fewer
 solutions are scored for the same budget; see
 [`evaluations_per_solution`](@ref QualityDiversity.evaluations_per_solution). The fitness
-must be a real number and the descriptor a vector of real numbers. The descriptor bounds
-and the fitness offset are those of `prob`.
+must be a real number and the descriptor a vector of real numbers, so a problem with
+`descriptor_categories` is refused. The descriptor bounds, the fitness offset and the default
+genotype type are those of `prob`.
 
 If `prob` returns a phenotype, the result has the phenotype that occurs most often among
 the evaluations, compared with `isequal`; on a tie, the one that occurs first. The
-`expectation` applies to the fitness and the descriptor only. A phenotype type without its
+`aggregate` function applies to the fitness and the descriptor only. A phenotype type without its
 own `isequal` and `hash` compares by identity, so every evaluation differs and the result has
-the phenotype of the first.
+the phenotype of the first. A problem may return `nothing` for some evaluations, such as a
+simulation that failed; `nothing` then counts as a phenotype, and the archive needs a type that
+allows it, such as `phenotype=Union{Nothing,String}`.
 
 # Example
 
@@ -125,21 +125,19 @@ julia> QualityDiversity.evaluations_per_solution(prob)
 100
 ```
 """
-struct Sampled{P<:AbstractStochasticQDProblem,E<:Expectation} <: AbstractStochasticQDProblem
+struct Sampled{P<:AbstractStochasticQDProblem,A} <: AbstractSampledProblem
     problem::P
     n_samples::Int
-    expectation::E
+    aggregate::A
 
-    function Sampled{P,E}(problem::P, n_samples::Integer, expectation::E) where {P,E}
-        n_samples >= 1 ||
-            throw(ArgumentError("n_samples must be at least 1, got $n_samples"))
-        return new{P,E}(problem, n_samples, expectation)
+    function Sampled{P,A}(problem::P, n_samples::Integer, aggregate::A) where {P,A}
+        check_sampling(:Sampled, problem, n_samples)
+        return new{P,A}(problem, n_samples, aggregate)
     end
 end
 
-function Sampled(problem::AbstractStochasticQDProblem; n_samples::Integer,
-                 expectation::Expectation=Average())
-    return Sampled{typeof(problem),typeof(expectation)}(problem, n_samples, expectation)
+function Sampled(problem::AbstractStochasticQDProblem; n_samples::Integer, aggregate=mean)
+    return Sampled{typeof(problem),typeof(aggregate)}(problem, n_samples, aggregate)
 end
 
 function Sampled(problem::AbstractQDProblem; kwargs...)
@@ -147,54 +145,30 @@ function Sampled(problem::AbstractQDProblem; kwargs...)
 end
 
 function evaluate(rng::AbstractRNG, prob::Sampled, x)
-    fitness, descriptors, phenotypes = sample_evaluations(rng, prob, x)
-    return Evaluation(expectation(prob.expectation, fitness),
-                      expected_descriptor(prob.expectation, descriptors),
-                      most_frequent(phenotypes))
+    evs = sample_evaluations(rng, prob, x)
+    fitness = prob.aggregate([float(ev.fitness) for ev in evs])
+    descriptor = aggregate_descriptor(prob.aggregate, [float(ev.descriptor) for ev in evs])
+    phenotype = most_frequent([ev.phenotype for ev in evs])
+    return Evaluation(fitness, descriptor, phenotype)
 end
 
-# The fitness values, descriptors and phenotypes of `prob.n_samples` evaluations of `x`
-# by `prob.problem`, one after the other with `rng`.
-function sample_evaluations(rng::AbstractRNG, prob, x)
-    first = evaluate(rng, prob.problem, x)
+# The `prob.n_samples` evaluations of `x` by the wrapped problem, one after the other with
+# `rng`. Their phenotypes may have different types, such as `nothing` for some of them.
+function sample_evaluations(rng::AbstractRNG, prob::AbstractSampledProblem, x)
+    evs = [evaluate(rng, prob.problem, x) for _ in 1:prob.n_samples]
     name = nameof(typeof(prob))
-    first.fitness isa Real ||
-        throw(ArgumentError("$name needs a real fitness, got a $(typeof(first.fitness))"))
-    first.descriptor isa SVector{<:Any,<:Real} ||
-        throw(ArgumentError("$name needs a descriptor that is an SVector of real numbers, got a $(typeof(first.descriptor))"))
-    n = prob.n_samples
-    # Floating-point containers: the samples of one solution can mix integers and floats.
-    fitness = Vector{float(typeof(first.fitness))}(undef, n)
-    descriptors = Vector{float_svector(first.descriptor)}(undef, n)
-    phenotypes = phenotype_samples(first.phenotype, n)
-    fitness[1] = first.fitness
-    descriptors[1] = first.descriptor
-    for i in 2:n
-        ev = evaluate(rng, prob.problem, x)
-        fitness[i] = ev.fitness
-        descriptors[i] = ev.descriptor
-        record_phenotype!(phenotypes, i, ev.phenotype)
+    for ev in evs
+        ev.fitness isa Real ||
+            throw(ArgumentError("$name needs a real fitness, got a $(typeof(ev.fitness))"))
+        ev.descriptor isa SVector{<:Any,<:Real} ||
+            throw(ArgumentError("$name needs a descriptor that is an SVector of real numbers, got a $(typeof(ev.descriptor))"))
     end
-    return fitness, descriptors, phenotypes
+    return evs
 end
-
-float_svector(::SVector{N,T}) where {N,T} = SVector{N,float(T)}
-
-# The phenotypes of the evaluations of one solution; `nothing` when the problem returns
-# none, so that such a problem keeps no vector of them.
-phenotype_samples(::Nothing, n) = nothing
-function phenotype_samples(first, n)
-    phenotypes = Vector{typeof(first)}(undef, n)
-    phenotypes[1] = first
-    return phenotypes
-end
-
-record_phenotype!(::Nothing, i, ::Nothing) = nothing
-record_phenotype!(phenotypes, i, phenotype) = (phenotypes[i] = phenotype; nothing)
 
 # The value that occurs most often in `values`, compared with `isequal`; the first one on
 # a tie.
-most_frequent(::Nothing) = nothing
+most_frequent(::AbstractVector{Nothing}) = nothing
 function most_frequent(values::AbstractVector{T}) where {T}
     counts = Dict{T,Int}()
     for v in values
@@ -203,25 +177,10 @@ function most_frequent(values::AbstractVector{T}) where {T}
     return argmax(v -> counts[v], values)
 end
 
-function expected_descriptor(rule, descriptors::Vector{SVector{N,T}}) where {N,T}
-    column = Vector{T}(undef, length(descriptors))
-    mean = ntuple(Val(N)) do j
-        for i in eachindex(descriptors)
-            column[i] = descriptors[i][j]
-        end
-        expectation(rule, column)
-    end
-    return SVector{N}(mean)
+# `aggregate` applied to every dimension of the descriptors.
+function aggregate_descriptor(aggregate, descriptors::Vector{<:SVector{N}}) where {N}
+    return SVector(ntuple(i -> aggregate([d[i] for d in descriptors]), Val(N)))
 end
-
-random_solution(rng::AbstractRNG, prob::Sampled) = random_solution(rng, prob.problem)
-
-descriptor_bounds(prob::Sampled) = descriptor_bounds(prob.problem)
-
-fitness_offset(prob::Sampled) = fitness_offset(prob.problem)
-
-evaluations_per_solution(prob::Sampled) =
-    prob.n_samples * evaluations_per_solution(prob.problem)
 
 """
     DescriptorSamples{N}(samples::Vector{SVector{N,Float64}})
@@ -240,19 +199,20 @@ Base.getindex(d::DescriptorSamples, i::Int) = d.samples[i]
 Base.IndexStyle(::Type{<:DescriptorSamples}) = IndexLinear()
 
 """
-    SampledSpread(prob; n_samples, expectation=Average())
+    SampledSpread(prob; n_samples, aggregate=mean)
 
 Score every solution of the stochastic problem `prob` with `n_samples` evaluations, as
-[`Sampled`](@ref) does, but keep every descriptor: the evaluation has the
-[`Expectation`](@ref) of the fitness, the descriptors of all the evaluations as a
-[`DescriptorSamples`](@ref), and the phenotype that occurs most often. A
+[`Sampled`](@ref) does, but keep every descriptor: the evaluation has the mean fitness (or
+what another `aggregate` function makes of the fitness values), the descriptors of all the
+evaluations as a [`DescriptorSamples`](@ref), and the phenotype that occurs most often. A
 [`SpreadArchive`](@ref), the archive of [`MELS`](@ref), takes these evaluations, and only
 it: the cell of a solution and its spread depend on the cells of the archive.
 
 The evaluations of one solution run one after the other with the generator of that
 solution, and each counts against the budget of a run. The fitness must be a real number
-and the descriptor a vector of real numbers. The descriptor bounds and the fitness offset
-are those of `prob`.
+and the descriptor a vector of real numbers, so a problem with `descriptor_categories` is
+refused. The descriptor bounds, the fitness offset and the default genotype type are those of
+`prob`.
 
 # Example
 
@@ -268,21 +228,19 @@ julia> length(ev.descriptor), ev.descriptor[1][1]
 (5, 1.0)
 ```
 """
-struct SampledSpread{P<:AbstractStochasticQDProblem,E<:Expectation} <: AbstractStochasticQDProblem
+struct SampledSpread{P<:AbstractStochasticQDProblem,A} <: AbstractSampledProblem
     problem::P
     n_samples::Int
-    expectation::E
+    aggregate::A
 
-    function SampledSpread{P,E}(problem::P, n_samples::Integer, expectation::E) where {P,E}
-        n_samples >= 1 ||
-            throw(ArgumentError("n_samples must be at least 1, got $n_samples"))
-        return new{P,E}(problem, n_samples, expectation)
+    function SampledSpread{P,A}(problem::P, n_samples::Integer, aggregate::A) where {P,A}
+        check_sampling(:SampledSpread, problem, n_samples)
+        return new{P,A}(problem, n_samples, aggregate)
     end
 end
 
-function SampledSpread(problem::AbstractStochasticQDProblem; n_samples::Integer,
-                       expectation::Expectation=Average())
-    return SampledSpread{typeof(problem),typeof(expectation)}(problem, n_samples, expectation)
+function SampledSpread(problem::AbstractStochasticQDProblem; n_samples::Integer, aggregate=mean)
+    return SampledSpread{typeof(problem),typeof(aggregate)}(problem, n_samples, aggregate)
 end
 
 function SampledSpread(problem::AbstractQDProblem; kwargs...)
@@ -290,20 +248,13 @@ function SampledSpread(problem::AbstractQDProblem; kwargs...)
 end
 
 function evaluate(rng::AbstractRNG, prob::SampledSpread, x)
-    fitness, descriptors, phenotypes = sample_evaluations(rng, prob, x)
-    return Evaluation(expectation(prob.expectation, fitness), descriptor_samples(descriptors),
-                      most_frequent(phenotypes))
+    evs = sample_evaluations(rng, prob, x)
+    fitness = prob.aggregate([float(ev.fitness) for ev in evs])
+    descriptors = descriptor_samples([ev.descriptor for ev in evs])
+    phenotype = most_frequent([ev.phenotype for ev in evs])
+    return Evaluation(fitness, descriptors, phenotype)
 end
 
 descriptor_samples(descriptors::Vector{SVector{N,Float64}}) where {N} = DescriptorSamples{N}(descriptors)
 descriptor_samples(descriptors::Vector{<:SVector{N}}) where {N} =
     DescriptorSamples{N}(map(SVector{N,Float64}, descriptors))
-
-random_solution(rng::AbstractRNG, prob::SampledSpread) = random_solution(rng, prob.problem)
-
-descriptor_bounds(prob::SampledSpread) = descriptor_bounds(prob.problem)
-
-fitness_offset(prob::SampledSpread) = fitness_offset(prob.problem)
-
-evaluations_per_solution(prob::SampledSpread) =
-    prob.n_samples * evaluations_per_solution(prob.problem)

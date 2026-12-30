@@ -69,7 +69,7 @@ end
                                 init=rng -> 2 .* rand(rng, 3) .- 1, bounds=((-1, 1), (-1, 1)))
     test_problem(noisy)
     test_problem(Sampled(noisy; n_samples=3))
-    test_problem(Sampled(noisy; n_samples=4, expectation=QD.Median()))
+    test_problem(Sampled(noisy; n_samples=4, aggregate=median))
     test_problem(StochasticQDProblem((rng, x) -> (randn(rng), (rand(rng, 1:3), :ring));
                                      init=rng -> randn(rng, 2), categories=(1:3, [:chain, :ring])))
     test_archive(() -> CategoricalArchive(labelled), labelled; sequential_batch=false)

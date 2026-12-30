@@ -257,12 +257,17 @@ CMA-ME (under the paper's assumptions on restarts and selection).
 The emitter rules differ from those of [`CMAME`](@ref): candidates are ranked by their
 improvement ``f(\\theta) - t_e`` alone ([`ImprovementRanker`](@ref)), the best half is
 recombined ([`MuSelection`](@ref)), and an emitter restarts only when its search
-converges ([`ConvergenceRestart`](@ref)). Because the elites of the archive can get
-worse, `solve` returns its [`result_archive`](@ref QualityDiversity.result_archive),
-which holds the best solution found in every cell. The paper runs 15 emitters of 36
+converges ([`ConvergenceRestart`](@ref)). The paper runs 15 emitters of 36
 candidates with ``\\alpha = 0.01``; see [`CMAME`](@ref) for the default. The other
 arguments are those of [`CMAME`](@ref), without `device`: the threshold archive runs
 on the host.
+
+# The returned archive
+
+`solve` does not return the threshold archive, whose elites can get worse, but a plain
+MAP-Elites archive with the best solution found in every cell. Every solution of the run
+is offered to both: the emitters use the threshold archive, and the metrics of the run
+describe the plain one. See [`result_archive`](@ref QualityDiversity.result_archive).
 
 # Example
 
@@ -435,9 +440,9 @@ of [`CMAMAE`](@ref): the best half of the candidates recombined, restarts on con
 only. The problem must provide the gradients; see
 [`evaluate_gradient`](@ref QualityDiversity.evaluate_gradient). `threshold_min` and
 `learning_rate` are those of the [`ThresholdArchive`](@ref); `optimizer`, the rule that
-moves the solution point, is that of the [`GradientArborescenceEmitter`](@ref)s. `solve`
-returns the result archive, which holds the best solution of every cell. The default batch
-size is that of [`CMAMEGA`](@ref).
+moves the solution point, is that of the [`GradientArborescenceEmitter`](@ref)s. The default
+batch size is that of [`CMAMEGA`](@ref). As for [`CMAMAE`](@ref), `solve` returns a plain
+MAP-Elites archive with the best solution found in every cell, not the threshold archive.
 """
 function CMAMAEGA(prob::AbstractQDProblem; dims::Tuple, sigma0::Real, threshold_min::Real,
                   learning_rate::Real=0.01,

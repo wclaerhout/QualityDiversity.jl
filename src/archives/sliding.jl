@@ -41,6 +41,12 @@ whatever the policy. The solution that triggers a remap gets its result against 
 cells before the remap and is then added back from the buffer, so it is not in the
 archive afterwards if an old elite with a higher fitness lands in its new cell.
 
+!!! warning
+    With `RejectOutside()` the outer boundaries can only move inward. They can keep
+    shrinking as extreme solutions leave the buffer, and the archive then rejects
+    solutions that lie within the original `bounds`. Use `ClampOutside()` unless this is
+    intended.
+
 `add_batch!` computes every result against the archive as it was before the batch, as
 for the other [`CellArchive`](@ref)s. If the number of offered solutions passes a
 multiple of `remap_frequency` during the batch, the archive remaps once, after it.
