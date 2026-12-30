@@ -88,7 +88,8 @@ prob = Sphere(20)
   objectives.
 - **Plots** through a Makie extension, **tables** of elites through a Tables.jl
   extension, **GPU** archives through a KernelAbstractions extension, and
-  **gradients** through a ForwardDiff extension.
+  **gradients** with ForwardDiff, or with Enzyme, Mooncake or Zygote through
+  DifferentiationInterface.
 - **Conformance checks** in `QualityDiversity.Testing` for the types you define.
 
 ## Where to go next

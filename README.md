@@ -102,7 +102,7 @@ works through a complete example.
 | Variation | Gaussian, iso-line, polynomial (bounded), uniform crossover; your own for any type |
 | Problems | function wrappers, noisy problems with averaged or spread-aware evaluation, benchmarks |
 | Metrics | QD score, coverage, continuous QD score, hypervolume and MOQD score |
-| Extensions | Makie plots (heatmaps, scatter, ECDF, CQD curve); archives as Tables.jl tables; MAP-Elites and CMA-ME with the archive on a GPU; gradients by ForwardDiff |
+| Extensions | Makie plots (heatmaps, scatter, ECDF, CQD curve); archives as Tables.jl tables; MAP-Elites and CMA-ME with the archive on a GPU; gradients by ForwardDiff, or by Enzyme, Mooncake or Zygote through DifferentiationInterface |
 
 Every run is reproducible from its seed, also with threaded evaluation. Archives,
 variation operators, emitters and metrics are checked against pyribs, QDax and the papers

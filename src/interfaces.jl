@@ -20,6 +20,9 @@ Fitness is maximized. A problem that minimizes returns the negated value.
 
 - [`evaluate_batch(prob, xs)`](@ref QualityDiversity.evaluate_batch)
 - [`fitness_offset(prob)`](@ref QualityDiversity.fitness_offset)
+- [`gradient_backend(prob)`](@ref QualityDiversity.gradient_backend) or
+  [`evaluate_gradient(prob, x)`](@ref QualityDiversity.evaluate_gradient), for
+  differentiable quality diversity
 """
 abstract type AbstractQDProblem end
 
