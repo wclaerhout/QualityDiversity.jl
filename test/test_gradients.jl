@@ -1,3 +1,4 @@
+using DifferentiationInterface: AutoForwardDiff
 using ForwardDiff: ForwardDiff
 using LinearAlgebra: norm
 using Random: Random, AbstractRNG
@@ -66,6 +67,32 @@ end
     two = QDProblem(x -> ([x[1], x[2]], (x[1], x[2])); init=rng -> rand(rng, 2), bounds=((0, 1), (0, 1)))
     @test_throws "needs a single real fitness, got a Vector{" QD.evaluate_gradient(two, [0.5, 0.5])
     @test_throws "QDProblem has no gradient: load ForwardDiff (`using ForwardDiff`)" QD.forwarddiff_evaluate_gradient(prob, (1.0, 2.0))
+end
+
+# The other packages behind DifferentiationInterface are tested in test/gradient_backends.
+@testset "gradients through DifferentiationInterface" begin
+    f(x) = (-sum(abs2, x) + sin(x[1]), (x[1] * x[2], cos(x[end])))
+    reference, prob = map((nothing, AutoForwardDiff())) do gradient
+        QDProblem(f; init=rng -> randn(rng, 8), bounds=((-1, 1), (-1, 1)), gradient)
+    end
+    @test QD.gradient_backend(reference) === nothing
+    @test QD.gradient_backend(prob) === AutoForwardDiff()
+    xs = [randn(Xoshiro(seed), 8) for seed in 1:11]
+    ev, jacobian = @inferred QD.evaluate_gradient(prob, xs[1])
+    @test ev == QD.evaluate(prob, xs[1])
+    @test jacobian isa Matrix{Float64}
+    @test jacobian ≈ QD.evaluate_gradient(reference, xs[1])[2] rtol = 1e-12
+
+    # The solutions of a batch can differ in length.
+    for batch in (xs, [xs[1], xs[2][1:5], xs[3][1:5], xs[4]])
+        evs, jacobians = @inferred QD.evaluate_gradient_batch(prob, batch)
+        @test evs == QD.evaluate_batch(prob, batch)
+        @test all(isapprox.(jacobians, last.(QD.evaluate_gradient.(Ref(reference), batch)); rtol=1e-12))
+    end
+    @test map(length, QD.evaluate_gradient_batch(prob, empty(xs))) == (0, 0)
+
+    two = QDProblem(x -> ([x[1], x[2]], (x[1], x[2])); init=rng -> rand(rng, 2), bounds=((0, 1), (0, 1)), gradient=AutoForwardDiff())
+    @test_throws "needs a single real fitness, got a Vector{" QD.evaluate_gradient(two, [0.5, 0.5])
 end
 
 @testset "closed-form gradients of the benchmarks" begin

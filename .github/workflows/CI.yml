@@ -75,3 +75,32 @@ jobs:
           files: lcov.info
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
+  # Enzyme, Mooncake and Zygote depend on the internals of Julia and can fail to load on a
+  # new version, so they are tested apart from the package, on versions they support
+  gradient-backends:
+    name: Gradient packages, Julia ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # not '1': raise '1.13' once Mooncake supports the next version
+        version: ['lts', '1.13']
+    env:
+      # evaluate_gradient_batch prepares a backend for every thread
+      JULIA_NUM_THREADS: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: ${{ matrix.version }}
+      - uses: julia-actions/cache@v2
+      - name: Install dependencies
+        run: julia --project=test/gradient_backends -e 'using Pkg; Pkg.develop(path="."); Pkg.instantiate()'
+      - name: Run tests
+        run: julia --project=test/gradient_backends --code-coverage=@${{ github.workspace }} test/gradient_backends/runtests.jl
+      - uses: julia-actions/julia-processcoverage@v1
+      - uses: codecov/codecov-action@v5
+        with:
+          files: lcov.info
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false

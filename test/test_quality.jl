@@ -8,7 +8,7 @@ end
 # These names are used on purpose although their owners do not declare them
 # public: the CommonSolve verbs are the interface this package extends, and the
 # others are stable, documented Base, Random and Makie functions (`require_one_based_indexing`
-# is declared public from Julia 1.11 on; `plottype` is how an extension tells Makie which
+# and `Fix1` are declared public from Julia 1.11 on; `plottype` is how an extension tells Makie which
 # plot `plot(x)` draws for its own type, and `SpecApi` its documented way to return a plot
 # with attributes from `convert_arguments`; `IteratorSize`, `HasLength` and `HasShape` are
 # the documented iterator-size traits, of which Julia 1.10 declares none public and later
@@ -26,7 +26,7 @@ end
 # which does not declare it public. The DifferentiationInterface extension implements
 # `interface_evaluate_gradient` and `interface_evaluate_gradient_batch` in the same way.
 const NON_PUBLIC_ON_PURPOSE = (:init, :solve, :solve!, :step!, :default_rng, :promote_op, :tail,
-                               :require_one_based_indexing, :IteratorSize, :HasLength, :HasShape, :plottype, :SpecApi,
+                               :require_one_based_indexing, :Fix1, :IteratorSize, :HasLength, :HasShape, :plottype, :SpecApi,
                                :istable, :rowaccess, :rows, :schema, :Schema,
                                :CellArchive, :cell_index, :result_archive, :elites, :evaluate, :boundaries,
                                :DeviceCellArchive, :AddResultBatch, :CQDScore, :Rejected, :Improved, :NewCell,

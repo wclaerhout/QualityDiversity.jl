@@ -1,8 +1,21 @@
-using DifferentiationInterface: AutoEnzyme, AutoForwardDiff, AutoMooncake, AutoZygote
+# Gradients from Enzyme, Mooncake and Zygote. These packages depend on the internals of Julia
+# and can fail to load on a new version, so they have an environment of their own, apart from
+# the tests of the package. From the root of the repository:
+#
+#     julia --project=test/gradient_backends -e 'using Pkg; Pkg.develop(path="."); Pkg.instantiate()'
+#     julia --project=test/gradient_backends test/gradient_backends/runtests.jl
+
+using QualityDiversity
+using DifferentiationInterface: AutoEnzyme, AutoMooncake, AutoZygote
 using Enzyme: Enzyme
 using ForwardDiff: ForwardDiff
 using Mooncake: Mooncake
+using Random: Xoshiro
+using StaticArrays: SVector
+using Test
 using Zygote: Zygote
+
+const QD = QualityDiversity
 
 # Mean angle spread and hand position of a planar arm: once as a loop, once with whole-array
 # operations, which Zygote needs.
@@ -42,8 +55,10 @@ arm_problem(f; gradient=nothing) = QDProblem(f; init=rng -> 0.3 .* randn(rng, 8)
 const ENZYME_REVERSE = AutoEnzyme(; mode=Enzyme.Reverse)
 const ENZYME_CONST = AutoEnzyme(; mode=Enzyme.Reverse, function_annotation=Enzyme.Const)
 
-@testset "$(nameof(typeof(gradient)))" for (gradient, f) in ((AutoForwardDiff(), arm_loop), (ENZYME_REVERSE, arm_loop),
-                                                             (AutoMooncake(), arm_loop), (AutoZygote(), arm_array))
+@testset "gradient backends" begin
+
+@testset "$(nameof(typeof(gradient)))" for (gradient, f) in ((ENZYME_REVERSE, arm_loop), (AutoMooncake(), arm_loop),
+                                                             (AutoZygote(), arm_array))
     reference, prob = arm_problem(f), arm_problem(f; gradient)
     @test QD.gradient_backend(prob) === gradient
     xs = [0.3 .* randn(Xoshiro(seed), 8) for seed in 1:11]
@@ -89,8 +104,6 @@ end
     prob = arm_problem(arm_loop; gradient=AutoMooncake())
     @test_throws "QDProblem computes its gradients with AutoMooncake: load DifferentiationInterface" QD.evaluate_gradient(prob, (1.0, 2.0))
     @test_throws "QDProblem computes its gradients with AutoMooncake: load DifferentiationInterface" QD.evaluate_gradient_batch(prob, [(1.0, 2.0)])
-    two = QDProblem(x -> ([x[1], x[2]], (x[1], x[2])); init=rng -> rand(rng, 2), bounds=((0, 1), (0, 1)), gradient=AutoForwardDiff())
-    @test_throws "needs a single real fitness, got a Vector{" QD.evaluate_gradient(two, [0.5, 0.5])
 end
 
 @testset "runs" begin
@@ -103,4 +116,6 @@ end
         @test length(runs[1].archive) == length(runs[2].archive) > 0
         @test max_fitness(runs[1].archive) ≈ max_fitness(runs[2].archive)
     end
+end
+
 end
